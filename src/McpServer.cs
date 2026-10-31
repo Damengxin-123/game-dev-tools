@@ -12,6 +12,8 @@ namespace GameDevTools;
 /// <summary>本机无状态 Streamable HTTP MCP 服务，网络处理不访问引擎对象。</summary>
 public sealed class McpServer : IDisposable
 {
+    /// <summary>默认本机监听端口，避开旧版常用端口并保持客户端连接地址稳定。</summary>
+    public const int DefaultPort = 38471;
     /// <summary>协议与工具输出统一编码。</summary>
     public static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
     /// <summary>HTTP 监听器。</summary>
@@ -69,18 +71,18 @@ public sealed class McpServer : IDisposable
                 if (name == "initialize")
                 {
                     var requested = args.ValueKind == JsonValueKind.Object && args.TryGetProperty("protocolVersion", out var pv) ? pv.GetString() : "";
-                    result = new { protocolVersion = requested is "2025-06-18" or "2025-03-26" ? requested : "2025-11-25", capabilities = new { tools = new { listChanged = false } }, serverInfo = new { name = "game-dev-tools", version = "0.2.0" }, instructions = "关卡设计工具使用米制世界坐标，X 向右、Y 向下。先读取文档版本，再用 level.apply 批量绘图；一次批量编辑对应一次撤销。关卡修改仅作用于当前内存工程，由用户保存。item.* 操作物品工作区，写入需要 expectedRevision，成功后立即保存；人工物品草稿未保存时拒绝写入。" };
+                    result = new { protocolVersion = requested is "2025-06-18" or "2025-03-26" ? requested : "2025-11-25", capabilities = new { tools = new { listChanged = false } }, serverInfo = new { name = "game-dev-tools", version = "0.4.0" }, instructions = "先调用 help.query 按中文功能名或接口名查询使用说明；空参数返回功能索引，包含参数模式、前提条件与示例。说明查询无需打开项目且不受业务分类开关影响。关卡设计工具使用米制世界坐标，X 向右、Y 向下。先读取文档版本，再用 level.apply 批量绘图；一次批量编辑对应一次撤销。先调用 project.get_workspace；可通过 project.create/open 创建或打开项目，level.create/open 新建或打开关卡。绘图后用 level.view 展示并用 level.capture 检查；level.apply 仅修改内存，通过 level.save 显式保存。创建或切换前需要最新 expectedWorkspaceRevision，有未保存内容时拒绝切换。item.* 操作物品工作区，写入需要 expectedRevision，成功后立即保存；人工物品草稿未保存时拒绝写入。" };
                 }
                 else if (name == "ping") result = new { };
-                else if (name == "tools/list") result = new { tools = (LevelEnabled ? LevelMcpTools.Catalog() : Array.Empty<object>()).Concat(ItemEnabled ? ItemMcpTools.Catalog() : Array.Empty<object>()).ToArray() };
+                else if (name == "tools/list") result = new { tools = McpHelpTools.Catalog().Concat(LevelEnabled ? ProjectMcpTools.Catalog().Concat(LevelMcpTools.Catalog()).ToArray() : Array.Empty<object>()).Concat(ItemEnabled ? ItemMcpTools.Catalog() : Array.Empty<object>()).ToArray() };
                 else if (name == "tools/call")
                 {
                     if (args.ValueKind != JsonValueKind.Object || !args.TryGetProperty("name", out var tool) || tool.ValueKind != JsonValueKind.String) { await Write(response, Error(requestId, -32602, "缺少工具名称。")); return; }
                     string toolName = tool.GetString()!;
-                    if (!(LevelEnabled && LevelMcpTools.Names.Contains(toolName)) && !(ItemEnabled && ItemMcpTools.Names.Contains(toolName))) { await Write(response, Error(requestId, -32602, "工具不存在或分类已停用。")); return; }
+                    if (toolName != McpHelpTools.Name && !(LevelEnabled && (LevelMcpTools.Names.Contains(toolName) || ProjectMcpTools.Names.Contains(toolName))) && !(ItemEnabled && ItemMcpTools.Names.Contains(toolName))) { await Write(response, Error(requestId, -32602, "工具不存在或分类已停用。")); return; }
                     var input = args.TryGetProperty("arguments", out var a) ? a.Clone() : JsonSerializer.SerializeToElement(new { });
                     await _serial.WaitAsync(timeout.Token);
-                    try { result = await _call(toolName, input, timeout.Token); }
+                    try { result = toolName == McpHelpTools.Name ? McpHelpTools.Execute(input, LevelEnabled, ItemEnabled) : await _call(toolName, input, timeout.Token); }
                     catch (Exception e) { result = new { content = new[] { new { type = "text", text = e is OperationCanceledException ? "请求已取消，尚未执行的操作已丢弃。" : e.Message } }, isError = true }; }
                     finally { _serial.Release(); }
                 }

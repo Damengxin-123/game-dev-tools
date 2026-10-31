@@ -46,7 +46,9 @@ public static class SmokeChecks
         canvas._GuiInput(new InputEventMouseMotion { Position = new Vector2(290, 130), Relative = new Vector2(30, 20) });
         canvas._GuiInput(new InputEventMouseButton { Position = new Vector2(290, 130), ButtonIndex = MouseButton.Left, Pressed = false });
         Require(!session.Document.Objects[0].Points[1].SequenceEqual(before), "节点拖动"); canvas.History(false); Require(session.Document.Objects[0].Points[1].SequenceEqual(before), "拖动一次撤销");
-        canvas.Select(0); canvas.Duplicate(); Require(session.Document.Objects.Count == 2 && session.Document.Objects[0].Id != session.Document.Objects[1].Id, "复制独立对象");
+        canvas.Select(0); session.Document.Objects[0].Name = "村民家"; canvas.Commit(); canvas.Duplicate(); Require(session.Document.Objects.Count == 2 && session.Document.Objects[0].Id != session.Document.Objects[1].Id && session.Document.Objects[1].Name == "村民家 1", "复制独立对象并使用第一序号");
+        canvas.Duplicate(); Require(session.Document.Objects[2].Name == "村民家 2", "复制编号对象继续递增而不叠加后缀"); canvas.History(false);
+        Require(ObjectNaming.Next("路灯 副本 副本", new[] { "路灯", "路灯 1", "路灯 3" }) == "路灯 4", "兼容旧副本名称并跳过已有序号");
         canvas.Reorder(0); canvas.History(false); canvas.Delete(true);
         session.Reset(Presets.Demo()); canvas.Cancel(); canvas.Select(-1); canvas.Sync(); canvas.Fit();
         string svg = VectorExport.Svg(session.Document, 1024, true, true); var xml = XDocument.Parse(svg); XNamespace ns = "http://www.w3.org/2000/svg";
@@ -62,6 +64,7 @@ public static class SmokeChecks
             using var screen = ui.GetViewport().GetTexture().GetImage(); Require(!screen.IsEmpty(), "原生界面渲染"); screen.SavePng(System.IO.Path.Combine(output, "主界面.png"));
             LevelDocument.AtomicWrite(System.IO.Path.Combine(output, "关卡导出.svg"), svg);
         }
+        await ui.CheckGameProjects(visual);
         GD.Print("PASS：JSON / ARGB / C++ 凹面和自交剖分 / 拾取 / 锁 / 历史 / 实际输入 / SVG" + (visual ? " / PNG / 界面截图" : ""));
     }
 }

@@ -65,7 +65,7 @@ public sealed class LevelMcpTools
         if (args.ValueKind != JsonValueKind.Object) throw new ArgumentException("arguments 必须是对象。");
         var doc = _session.Document;
         if (name == "level.get_document")
-            return Result(new { title = doc.Title, revision = Revision, unit = "m", coordinateSystem = "X 向右、Y 向下，顶点为世界坐标；显示两位小数，保存双精度", objectCount = doc.Objects.Count, dirty = _session.Dirty, hasDraft = _canvas.HasDraft, interacting = _canvas.IsInteracting, bounds = doc.Objects.Count == 0 ? null : Box(new LevelObject { Points = doc.Objects.SelectMany(o => o.Points).ToList() }), settings = doc.Settings, objects = args.TryGetProperty("includeObjects", out var inc) && inc.GetBoolean() ? doc.Objects : null });
+            return Result(new { path = _session.Path, title = doc.Title, format = doc.Format, version = doc.Version, revision = Revision, unit = "m", coordinateSystem = "X 向右、Y 向下，顶点为世界坐标；显示两位小数，保存双精度", objectCount = doc.Objects.Count, dirty = _session.Dirty, hasDraft = _canvas.HasDraft, interacting = _canvas.IsInteracting, bounds = doc.Objects.Count == 0 ? null : Box(new LevelObject { Points = doc.Objects.SelectMany(o => o.Points).ToList() }), settings = doc.Settings, objects = args.TryGetProperty("includeObjects", out var inc) && inc.GetBoolean() ? doc.Objects : null });
         if (name == "level.get_presets") return Result(new { unit = "m", presets = Presets.Names.Select(Presets.Make).Select(o => new { o.Preset, o.Kind, o.Fill, o.Stroke, o.Width, o.Diameter }) });
         if (name == "level.list_objects")
         {

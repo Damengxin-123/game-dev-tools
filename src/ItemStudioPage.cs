@@ -36,20 +36,20 @@ public partial class ItemStudioPage : VBoxContainer
     private readonly Dictionary<string, Texture2D> _textures = new();
     /// <summary>界面重建期间忽略选择信号。</summary>
     private bool _refreshing;
-    /// <summary>打开目录和导入图标对话框。</summary>
-    private FileDialog _open = null!, _images = null!;
+    /// <summary>项目内的图标导入对话框。</summary>
+    private FileDialog _images = null!;
     /// <summary>当前类型按钮。</summary>
     private readonly Dictionary<string, Button> _tabs = new();
 
-    /// <summary>创建页面并打开迁移后的本地数据目录。</summary>
+    /// <summary>创建页面，等待主窗口绑定当前游戏项目的数据。</summary>
     public override void _Ready()
     {
         SizeFlagsHorizontal = SizeFlags.ExpandFill; SizeFlagsVertical = SizeFlags.ExpandFill;
         var header = new HBoxContainer(); AddChild(header); header.AddChild(Label("物品配置", 27)); header.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
-        header.AddChild(Button("打开数据目录", () => _open.PopupCenteredRatio(.7f))); header.AddChild(Button("在文件夹中查看", () => { if (Store != null) OS.ShellOpen(Store.DirectoryPath); }));
+        header.AddChild(Button("在文件夹中查看", () => { if (Store != null) OS.ShellOpen(Store.DirectoryPath); }));
         _directory = Label("", 12); _directory.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis; AddChild(_directory);
         var bar = new HBoxContainer(); AddChild(bar);
-        foreach (var (kind, title) in new[] { ("items", "物品配置"), ("affixes", "词条配置"), ("assets", "资源管理") })
+        foreach (var (kind, title) in new[] { ("items", "物品配置"), ("affixes", "词条配置"), ("assets", "物品图标") })
         { var button = Button(title, () => Guard(() => { _kind = kind; _category = ""; _selected = ""; _draft = null; Refresh(); })); button.ToggleMode = true; _tabs[kind] = button; bar.AddChild(button); }
         bar.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill }); bar.AddChild(Button("导入图标", () => _images.PopupCenteredRatio(.7f)));
         var body = new HSplitContainer { SizeFlagsVertical = SizeFlags.ExpandFill, SplitOffsets = [0] }; AddChild(body);
@@ -69,14 +69,14 @@ public partial class ItemStudioPage : VBoxContainer
         var scroll = new ScrollContainer { SizeFlagsVertical = SizeFlags.ExpandFill, HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled }; editor.AddChild(scroll);
         _form = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; _form.AddThemeConstantOverride("separation", 9); scroll.AddChild(_form);
         _status = Label("", 12); _status.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis; AddChild(_status);
-        _open = new FileDialog { Title = "选择 ItemStudio 数据目录", FileMode = FileDialog.FileModeEnum.OpenDir, Access = FileDialog.AccessEnum.Filesystem }; AddChild(_open); _open.DirSelected += path => Guard(() => OpenDirectory(path));
-        _images = new FileDialog { Title = "导入物品图标", FileMode = FileDialog.FileModeEnum.OpenFiles, Access = FileDialog.AccessEnum.Filesystem, Filters = ["*.png,*.jpg,*.jpeg,*.webp,*.bmp ; 图标图片"] }; AddChild(_images);
+        _images = new FileDialog { Title = "导入物品图标", FileMode = FileDialog.FileModeEnum.OpenFiles, Access = FileDialog.AccessEnum.Filesystem, Filters = ["*.png,*.jpg,*.jpeg,*.webp,*.bmp ; 图标图片"] }; _images.Title = "导入物品图标"; AddChild(_images);
         _images.FilesSelected += paths => { if (Store == null) return; PickCategory("assets", "选择图标导入分类", _kind == "assets" && _category != "" ? _category : "通用", category => Try(() => { Store.ImportImages(paths, category); Refresh(); })); };
         string root = OS.HasFeature("editor") ? ProjectSettings.GlobalizePath("res://") : Path.GetDirectoryName(OS.GetExecutablePath())!;
         string data = Path.Combine(root, "数据", "物品配置");
         if (!OS.HasFeature("editor") && !Directory.Exists(data)) data = Path.Combine(root, "..", "数据", "物品配置");
         var args = OS.GetCmdlineUserArgs(); int arg = System.Array.IndexOf(args, "--item-data"); if (arg >= 0 && arg + 1 < args.Length) data = args[arg + 1];
-        OpenDirectory(data);
+        if (args.Contains("--items-test") || args.Contains("--mcp-test")) OpenDirectory(data);
+        else { _directory.Text = "请在项目管理中创建或打开游戏设计项目。"; RenderForm(); }
     }
     /// <summary>构造统一中文文本。</summary>
     private static Label Label(string text, int size = 14) { var label = new Label { Text = text }; label.AddThemeFontSizeOverride("font_size", size); return label; }
@@ -98,10 +98,17 @@ public partial class ItemStudioPage : VBoxContainer
         Try(() =>
         {
             if (Store != null && string.Equals(Store.DirectoryPath, Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase)) return;
-            var candidate = new ItemStore(path); Store?.Dispose(); Store = candidate;
-            foreach (var texture in _textures.Values) texture.Dispose(); _textures.Clear();
-            _draft = null; _selected = ""; _category = ""; Dirty = false; _directory.Text = Store.DirectoryPath; _directory.TooltipText = Store.DirectoryPath; Refresh();
+            BindStore(new ItemStore(path));
         });
+    }
+    /// <summary>将页面绑定到当前游戏项目的物品库，释放前一个项目的资源。</summary>
+    public void BindStore(ItemStore store)
+    {
+        Store?.Dispose(); Store = store;
+        foreach (var texture in _textures.Values) texture.Dispose(); _textures.Clear();
+        _draft = null; _selected = ""; _category = ""; _kind = "items"; _search.Text = ""; Dirty = false;
+        _directory.Text = Store.DirectoryPath; _directory.TooltipText = Store.DirectoryPath;
+        _tree.Clear(); _list.Clear(); Refresh(); RenderForm();
     }
     /// <summary>刷新分类与列表，保留尚未保存的草稿。</summary>
     public void Refresh()

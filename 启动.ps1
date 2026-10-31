@@ -1,10 +1,10 @@
 # 优先运行已导出的独立软件；未导出时使用本地 .NET 引擎。
 param([switch]$Editor)
 $ErrorActionPreference = 'Stop'
-$appPath = Join-Path $PSScriptRoot 'dist/游戏开发辅助工具.exe'
+$appPath = Join-Path $PSScriptRoot 'dist/从零开始的游戏创造.exe'
 if (!$Editor -and (Test-Path -LiteralPath $appPath)) {
     # 恢复同一路径已启动的软件窗口，避免重复进程争用物品数据目录。
-    $running = Get-Process -Name '游戏开发辅助工具' -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $appPath }
+    $running = Get-Process -Name '从零开始的游戏创造' -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $appPath }
     if ($running) {
         Add-Type -TypeDefinition @"
 using System;
@@ -33,7 +33,7 @@ public static class GameDevToolsStartupWindow
             GetWindowThreadProcessId(window, out uint owner);
             if (owner != processId) return true;
             var title = new StringBuilder(512); GetWindowText(window, title, title.Capacity);
-            if (!title.ToString().Contains("游戏开发辅助工具")) return true;
+            if (!title.ToString().Contains("从零开始的游戏创造")) return true;
             ShowWindowAsync(window, 9); SetForegroundWindow(window); found = true; return false;
         }, IntPtr.Zero);
         return found;

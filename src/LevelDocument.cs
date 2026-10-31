@@ -204,8 +204,7 @@ public sealed class DocumentSession : IDisposable
     {
         var lockPath = path + ".lock";
         FileStream candidate;
-        try { candidate = new FileStream(lockPath, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.Read); }
-        catch (IOException) { throw new IOException("该工程已有编辑锁，请关闭另一个编辑窗口。若此前异常退出，请确认没有程序编辑后删除对应 .lock 文件。"); }
+        candidate = SidecarLock.Acquire(lockPath, "关卡仍被其他进程占用，或锁信息无法确认。");
         var bytes = System.Text.Encoding.UTF8.GetBytes($"{Environment.ProcessId}\n{System.Diagnostics.Process.GetCurrentProcess().ProcessName}\n{Environment.MachineName}\n");
         try { candidate.Write(bytes); candidate.Flush(true); } catch { candidate.Dispose(); File.Delete(lockPath); throw; }
         ReleaseLock(); _lock = candidate; _lockPath = lockPath;

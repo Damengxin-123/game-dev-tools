@@ -1,8 +1,8 @@
-; 游戏开发辅助工具：Godot 原生桌面界面。
+; 从零开始的游戏创造：Godot 原生桌面界面。
 config_version=5
 
 [application]
-config/name="游戏开发辅助工具"
+config/name="从零开始的游戏创造"
 config/icon="res://assets/工具.svg"
 run/main_scene="res://scenes/主界面.tscn"
 config/features=PackedStringArray("4.6", "C#", "Mobile")
@@ -16,6 +16,7 @@ window/size/viewport_height=920
 window/size/window_width_override=1480
 window/size/window_height_override=920
 window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
 
 [dotnet]
 project/assembly_name="GameDevTools"

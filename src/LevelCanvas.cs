@@ -130,7 +130,7 @@ public partial class LevelCanvas : Control
     /// <summary>复制对象并生成独立标识。</summary>
     public void Duplicate()
     {
-        if (Selected < 0) return; var o = Session.Document.Objects[Selected].Clone(); o.Id = Guid.NewGuid().ToString(); o.Name += " 副本";
+        if (Selected < 0) return; var o = Session.Document.Objects[Selected].Clone(); o.Id = Guid.NewGuid().ToString(); o.Name = ObjectNaming.Next(o.Name, Session.Document.Objects.Select(item => item.Name));
         foreach (var p in o.Points) { p[0] += 1; p[1] += 1; } Session.Document.Objects.Insert(Selected + 1, o); Selected++; Commit(); SelectionChanged?.Invoke();
     }
     /// <summary>移动对象层级。</summary>

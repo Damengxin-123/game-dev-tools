@@ -39,8 +39,7 @@ public sealed class ItemStore : IDisposable
     {
         DirectoryPath = Path.GetFullPath(directory); _lockPath = Path.Combine(DirectoryPath, ".工作区锁");
         if (!File.Exists(Path.Combine(DirectoryPath, "配置.json"))) throw new IOException("未找到物品配置：" + DirectoryPath);
-        try { _lock = new FileStream(_lockPath, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.Read); }
-        catch (IOException) { throw new IOException("物品工作区已被其他窗口使用。请关闭另一窗口；异常退出留下的 .工作区锁 需确认无编辑进程后移除。"); }
+        _lock = SidecarLock.Acquire(_lockPath, "物品工作区仍被其他进程占用，或锁信息无法确认。");
         try
         {
             _lock.Write(Encoding.UTF8.GetBytes($"{Environment.ProcessId}\n{System.Diagnostics.Process.GetCurrentProcess().ProcessName}\n{Environment.MachineName}\n")); _lock.Flush(true);
@@ -48,6 +47,15 @@ public sealed class ItemStore : IDisposable
             Database = JsonNode.Parse(_disk)?.AsObject() ?? throw new InvalidDataException("物品配置为空。"); Validate(Database);
         }
         catch { Dispose(); throw; }
+    }
+    /// <summary>为新游戏项目创建只有内置分类、没有记录和资源的物品库。</summary>
+    public static void CreateEmpty(string directory)
+    {
+        Directory.CreateDirectory(directory); string path = Path.Combine(directory, "配置.json");
+        if (File.Exists(path)) throw new IOException("物品配置已存在，不能覆盖。");
+        var categories = new JsonObject(); var database = new JsonObject { ["schemaVersion"] = 1, ["revision"] = 0, ["categories"] = categories };
+        foreach (string kind in Kinds) { categories[kind] = new JsonArray(Builtins(kind).Select(n => (JsonNode?)JsonValue.Create(n)).ToArray()); database[kind] = new JsonArray(); }
+        Validate(database); LevelDocument.AtomicWrite(path, database.ToJsonString(LevelDocument.Options));
     }
     /// <summary>读取可选文本，不改变原始 JSON。</summary>
     public static string Text(JsonNode? row, string key, string fallback = "") => row?[key]?.GetValue<string>() ?? fallback;
@@ -254,8 +262,8 @@ public sealed class ItemStore : IDisposable
             if (File.Exists(p) || Directory.Exists(p)) Require((File.GetAttributes(p) & FileAttributes.ReparsePoint) == 0, "图标路径不能使用重定向链接。");
         return full;
     }
-    /// <summary>导入图片到当前工作区，内容散列去重；整批校验后一次提交索引。</summary>
-    public void ImportImages(IEnumerable<string> paths, string category)
+    /// <summary>导入图片到当前工作区，内容散列去重；整批校验后一次提交索引，单张导入可指定显示名称。</summary>
+    public void ImportImages(IEnumerable<string> paths, string category, string? displayName = null)
     {
         var inputs = paths.ToArray(); Require(inputs.Length is > 0 and <= 200, "每批导入 1 至 200 张图标。");
         var next = (JsonObject)Database.DeepClone(); var assets = Array(next, "assets");
@@ -271,7 +279,7 @@ public sealed class ItemStore : IDisposable
             int width = image.GetWidth(), height = image.GetHeight(); double scale = Math.Min(1, 160d / Math.Max(width, height));
             image.Resize(Math.Max(1, (int)(width * scale)), Math.Max(1, (int)(height * scale)));
             WriteAsset(AssetPath(thumb), image.SavePngToBuffer());
-            string name = Path.GetFileNameWithoutExtension(path), unique = name; int suffix = 2;
+            string name = inputs.Length == 1 && displayName != null ? GameProject.ValidName(displayName) : Path.GetFileNameWithoutExtension(path), unique = name; int suffix = 2;
             while (assets.Any(a => Text(a, "category") == category && Text(a, "name") == unique)) unique = name + " " + suffix++;
             assets.Add(new JsonObject { ["id"] = Guid.NewGuid().ToString(), ["name"] = unique, ["category"] = category, ["file"] = file, ["thumbnail"] = thumb, ["width"] = width, ["height"] = height });
         }
