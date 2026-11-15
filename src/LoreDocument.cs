@@ -31,6 +31,8 @@ public sealed class LoreEntry
     [JsonRequired] public string Category { get; set; } = "";
     /// <summary>人物类型，例如 NPC、怪物、首领或其他自定义类型。</summary>
     public string Role { get; set; } = "";
+    /// <summary>手动填写的人物性别，未填写或旧资料默认为空。</summary>
+    public string Gender { get; set; } = "";
     /// <summary>用于快速浏览的简短介绍。</summary>
     public string Summary { get; set; } = "";
     /// <summary>详细设定正文，保留换行。</summary>
@@ -79,7 +81,7 @@ public sealed class LoreDocument
         }
         if (doc.Categories.GroupBy(c => (c.Parent, c.Name)).Any(g => g.Count() > 1)) throw new InvalidDataException("同一分类内存在同名子分类。");
         foreach (var entry in doc.Entries)
-            if (entry == null || string.IsNullOrWhiteSpace(entry.Id) || !ids.Add(entry.Id) || entry.Name == null || !allowDraft && string.IsNullOrWhiteSpace(entry.Name) || entry.Category == null || entry.Category != "" && !categories.ContainsKey(entry.Category) || entry.Role == null || entry.Summary == null || entry.Description == null) throw new InvalidDataException("设定记录的名称、标识、分类或文本无效，请为所有条目填写名称。");
+            if (entry == null || string.IsNullOrWhiteSpace(entry.Id) || !ids.Add(entry.Id) || entry.Name == null || !allowDraft && string.IsNullOrWhiteSpace(entry.Name) || entry.Category == null || entry.Category != "" && !categories.ContainsKey(entry.Category) || entry.Role == null || entry.Gender == null || entry.Summary == null || entry.Description == null) throw new InvalidDataException("设定记录的名称、标识、分类或文本无效，请为所有条目填写名称。");
         return doc;
     }
 

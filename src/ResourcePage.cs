@@ -97,7 +97,7 @@ public partial class ResourcePage : VBoxContainer
         var editTools = new HFlowContainer(); _details.AddChild(editTools); _save = Button("保存资料", () => Save()); editTools.AddChild(_save); editTools.AddChild(Button("放弃修改", () => Guard(RefreshDetails)));
         var scroll = new ScrollContainer { SizeFlagsVertical = SizeFlags.ExpandFill, HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled }; _details.AddChild(scroll);
         var form = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; scroll.AddChild(form);
-        var previewPanel = new PanelContainer(); previewPanel.AddThemeStyleboxOverride("panel", new StyleBoxFlat { BgColor = new Color("e7edf6"), ContentMarginLeft = 8, ContentMarginTop = 8, ContentMarginRight = 8, ContentMarginBottom = 8 }); form.AddChild(previewPanel);
+        var previewPanel = new PanelContainer(); previewPanel.AddThemeStyleboxOverride("panel", UiTheme.Track(new StyleBoxFlat { BgColor = new Color("e7edf6"), ContentMarginLeft = 8, ContentMarginTop = 8, ContentMarginRight = 8, ContentMarginBottom = 8 })); form.AddChild(previewPanel);
         _preview = new TextureRect { Name = "资源预览", CustomMinimumSize = new Vector2(235, 180), ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered }; previewPanel.AddChild(_preview);
         _previewHint = Text("", 11); _previewHint.AutowrapMode = TextServer.AutowrapMode.WordSmart; form.AddChild(_previewHint);
         _name = new LineEdit { Name = "资源名称", MaxLength = 80 }; Field(form, "名称", _name);
@@ -112,9 +112,9 @@ public partial class ResourcePage : VBoxContainer
         _trash = Button("移入回收站", () => Guard(() => SetDeleted(true))); form.AddChild(_trash); _restore = Button("从回收站恢复", () => Guard(() => SetDeleted(false))); form.AddChild(_restore);
         _name.TextChanged += _ => RefreshState(); _tags.TextChanged += _ => RefreshState(); _description.TextChanged += RefreshState; _category.ItemSelected += _ => RefreshState();
         _status = Text("请先在项目管理中创建或打开游戏设计项目。", 12); _status.AutowrapMode = TextServer.AutowrapMode.WordSmart; AddChild(_status);
-        _import = new FileDialog { Title = "复制导入项目资源", FileMode = FileDialog.FileModeEnum.OpenFiles, Access = FileDialog.AccessEnum.Filesystem, Filters = ["*.png,*.jpg,*.jpeg,*.webp,*.bmp,*.tga,*.svg ; 图像与图标", "* ; 所有资源文件"], UseNativeDialog = false }; AddChild(_import);
+        _import = new FileDialog { Title = "复制导入项目资源", FileMode = FileDialog.FileModeEnum.OpenFiles, Access = FileDialog.AccessEnum.Filesystem, Filters = ["*.png,*.jpg,*.jpeg,*.webp,*.bmp,*.tga,*.svg ; 图像与图标", "* ; 所有资源文件"], UseNativeDialog = true }; AddChild(_import);
         _import.FilesSelected += paths => Try(() => Guard(() => ImportFiles(paths)));
-        _export = new FileDialog { Title = "导出原始资源文件", FileMode = FileDialog.FileModeEnum.SaveFile, Access = FileDialog.AccessEnum.Filesystem, UseNativeDialog = false }; AddChild(_export); _export.FileSelected += path => Try(() => { if (Entry() is { } e) { Store!.Export(e.Id, path); Report("已导出原文件：" + path); } });
+        _export = new FileDialog { Title = "导出原始资源文件", FileMode = FileDialog.FileModeEnum.SaveFile, Access = FileDialog.AccessEnum.Filesystem, UseNativeDialog = true }; AddChild(_export); _export.FileSelected += path => Try(() => { if (Entry() is { } e) { Store!.Export(e.Id, path); Report("已导出原文件：" + path); } });
         _unsaved = new ConfirmationDialog { Title = "保存资源资料修改？", DialogText = "当前资源的名称、分类、标签或说明有尚未保存的修改。", OkButtonText = "保存并继续", CancelButtonText = "取消", DialogHideOnOk = false }; AddChild(_unsaved); _unsaved.AddButton("不保存", false, "discard");
         _unsaved.Confirmed += () => { if (Save()) { _unsaved.Hide(); ContinueGuard(); } };
         _unsaved.CustomAction += _ => { _unsaved.Hide(); RefreshDetails(); ContinueGuard(); }; _unsaved.Canceled += () => { _afterGuard = null; RestoreSelection(); };

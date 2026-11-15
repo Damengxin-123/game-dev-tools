@@ -16,6 +16,8 @@ public partial class LorePage : VBoxContainer
     public LoreSession Session { get; private set; } = new();
     /// <summary>包括尚未失焦输入的未保存状态。</summary>
     public bool Dirty => Session.Dirty;
+    /// <summary>当前游戏项目名称，供 MCP 返回明确的操作目标。</summary>
+    public string ProjectName => _project;
     /// <summary>功能中文名称。</summary>
     private string Label => LoreDocument.Label(Kind);
     /// <summary>当前项目名称。</summary>
@@ -32,9 +34,9 @@ public partial class LorePage : VBoxContainer
     private LineEdit _search = null!;
     /// <summary>条目编辑区。</summary>
     private VBoxContainer _editor = null!;
-    /// <summary>人物或设定名称、人物类型和简介。</summary>
-    private LineEdit _entryName = null!, _role = null!, _summary = null!;
-    /// <summary>人物类型所在行，仅人物设计显示。</summary>
+    /// <summary>人物或设定名称、人物类型、性别和简介。</summary>
+    private LineEdit _entryName = null!, _role = null!, _gender = null!, _summary = null!;
+    /// <summary>人物类型与性别所在区域，仅人物设计显示。</summary>
     private VBoxContainer _roleFields = null!;
     /// <summary>多行设定正文。</summary>
     private TextEdit _description = null!;
@@ -67,7 +69,13 @@ public partial class LorePage : VBoxContainer
         add.AddChild(Button(Kind == "characters" ? "新增人物" : "新增设定", () => CreateEntry()));
         add.AddChild(Button("新增分类", () => AskName("新增分类", "新分类", name => CreateCategory(name, SelectedCategory()))));
         _tree = new Tree { Name = "资料项目树", HideRoot = false, AllowRmbSelect = true, SizeFlagsVertical = SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(220, 180) }; browser.AddChild(_tree);
-        _tree.ItemSelected += () => { if (!_syncing) Select(_tree.GetSelected()?.GetMetadata(0).AsString() ?? ""); };
+        _tree.ItemSelected += () =>
+        {
+            if (_syncing) return;
+            // 先记录稳定标识，等树结束选中事件后再提交文本和重建列表，避免控件被锁定。
+            string id = _tree.GetSelected()?.GetMetadata(0).AsString() ?? "";
+            Callable.From(() => Select(id)).CallDeferred();
+        };
         var manage = new HFlowContainer(); browser.AddChild(manage);
         manage.AddChild(Button("重命名", Rename)); manage.AddChild(Button("移动分类", Move)); manage.AddChild(Button("复制条目", Duplicate)); manage.AddChild(Button("删除", Delete));
         browser.AddChild(Text("分类可嵌套；非空分类不能删除。", 11));
@@ -79,17 +87,18 @@ public partial class LorePage : VBoxContainer
         _entryName = new LineEdit { Name = "资料名称", PlaceholderText = Kind == "characters" ? "输入人物名称" : "输入设定名称", MaxLength = 80 }; Field(_editor, "名称", _entryName);
         _roleFields = new VBoxContainer { Visible = Kind == "characters" }; _editor.AddChild(_roleFields);
         _role = new LineEdit { Name = "人物类型", PlaceholderText = "NPC、怪物、首领、同伴等，可自定义" }; Field(_roleFields, "人物类型", _role);
+        _gender = new LineEdit { Name = "人物性别", PlaceholderText = "手动输入性别，可留空" }; Field(_roleFields, "性别", _gender);
         _summary = new LineEdit { Name = "资料简介", PlaceholderText = "用一句话概括，便于查找与浏览" }; Field(_editor, "简介", _summary);
         _editor.AddChild(Text(Kind == "characters" ? "详细设定" : "设定正文", 13));
         _description = new TextEdit { Name = "资料正文", PlaceholderText = Kind == "characters" ? "可描述外貌、性格、身份、经历、能力、阵营、关系及在游戏中的作用……" : "在此描述世界观、历史、地理、社会、组织、魔法规则或其他背景设定……", WrapMode = TextEdit.LineWrappingMode.Boundary, SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(320, 200) };
         _description.AddThemeFontSizeOverride("font_size", 16); _editor.AddChild(_description); _count = Text("", 11); _editor.AddChild(_count);
-        _entryName.TextChanged += _ => Edit(); _role.TextChanged += _ => Edit(); _summary.TextChanged += _ => Edit(); _description.TextChanged += Edit;
-        foreach (Control input in new Control[] { _entryName, _role, _summary, _description }) input.FocusExited += Flush;
+        _entryName.TextChanged += _ => Edit(); _role.TextChanged += _ => Edit(); _gender.TextChanged += _ => Edit(); _summary.TextChanged += _ => Edit(); _description.TextChanged += Edit;
+        foreach (Control input in new Control[] { _entryName, _role, _gender, _summary, _description }) input.FocusExited += Flush;
         _status = Text("请先打开游戏设计项目。", 12); _status.AutowrapMode = TextServer.AutowrapMode.WordSmart; AddChild(_status);
         _unsaved = new ConfirmationDialog { Title = "保存" + Label + "修改？", DialogText = "当前游戏项目的" + Label + "有尚未保存的修改。", OkButtonText = "保存并继续", CancelButtonText = "取消" }; AddChild(_unsaved); _unsaved.AddButton("不保存", false, "discard");
         _unsaved.Confirmed += () => { if (Save()) ContinueGuard(); };
         _unsaved.CustomAction += _ => Try(() => { Session.Discard(); Refresh(); ContinueGuard(); }); _unsaved.Canceled += () => _afterGuard = null;
-        _copy = new FileDialog { Title = "另存" + Label + "副本", FileMode = FileDialog.FileModeEnum.SaveFile, Access = FileDialog.AccessEnum.Filesystem, Filters = new[] { "*.json ; 设定资料文件" }, UseNativeDialog = false }; AddChild(_copy);
+        _copy = new FileDialog { Title = "另存" + Label + "副本", FileMode = FileDialog.FileModeEnum.SaveFile, Access = FileDialog.AccessEnum.Filesystem, Filters = new[] { "*.json ; 设定资料文件" }, UseNativeDialog = true }; AddChild(_copy);
         _copy.FileSelected += path => Try(() =>
         {
             if (Session.Document == null) return; Flush();
@@ -120,11 +129,13 @@ public partial class LorePage : VBoxContainer
     { Session.Dispose(); Session = session; _project = project; _selected = ""; _search.Text = ""; Refresh(); Report("已打开“" + project + "”的" + Label + "。新增条目开始设计，Ctrl+S 保存。"); }
     /// <summary>选择条目前提交当前文本，分类选择时展示分类提示。</summary>
     public void Select(string id) { Flush(); _selected = id; Refresh(); }
+    /// <summary>MCP 保存后恢复选中条目及编辑区，清除可能隐藏目标的旧搜索条件。</summary>
+    public void ReloadMcpSelection(string id) { _selected = id; _search.Text = ""; Refresh(); Report("AI 已保存" + Label + "修改，可撤销。撤销后需要重新保存。"); }
     /// <summary>将文本即时写入内存，打字时仅更新标题与字数，不重建项目树。</summary>
     private void Edit()
     {
         if (_syncing || Entry() is not { } entry) return;
-        entry.Name = _entryName.Text; entry.Role = _role.Text; entry.Summary = _summary.Text; entry.Description = _description.Text; RefreshHeading();
+        entry.Name = _entryName.Text; entry.Role = _role.Text; entry.Gender = _gender.Text; entry.Summary = _summary.Text; entry.Description = _description.Text; RefreshHeading();
     }
     /// <summary>一次文本编辑结束后提交历史，并刷新名称与搜索结果。</summary>
     public void Flush() { if (_syncing) return; Session.Commit(); RefreshHeading(); RefreshTree(); }
@@ -133,7 +144,7 @@ public partial class LorePage : VBoxContainer
     {
         _syncing = true; var entry = Entry(); _editor.Visible = entry != null; _empty.Visible = entry == null;
         _empty.Text = Session.Document == null ? "请先在项目管理中创建或打开游戏设计项目。" : "选择左侧条目进行编辑，或在当前分类中新增" + (Kind == "characters" ? "人物。" : "设定。") + "\n当前分类：" + Session.Document.CategoryPath(SelectedCategory());
-        _entryName.Text = entry?.Name ?? ""; _role.Text = entry?.Role ?? ""; _summary.Text = entry?.Summary ?? ""; _description.Text = entry?.Description ?? "";
+        _entryName.Text = entry?.Name ?? ""; _role.Text = entry?.Role ?? ""; _gender.Text = entry?.Gender ?? ""; _summary.Text = entry?.Summary ?? ""; _description.Text = entry?.Description ?? "";
         _description.ClearUndoHistory(); _category.Text = "所属分类：" + (Session.Document?.CategoryPath(entry?.Category ?? "") ?? "");
         _syncing = false; RefreshHeading();
     }
@@ -169,7 +180,7 @@ public partial class LorePage : VBoxContainer
             foreach (var category in doc.Categories.OrderBy(c => c.Name)) if (query == "" || doc.CategoryPath(category.Id).Contains(query, StringComparison.OrdinalIgnoreCase)) Folder(category.Id);
             foreach (var entry in doc.Entries.OrderBy(e => e.Name))
             {
-                if (query != "" && !(entry.Name + " " + entry.Role + " " + entry.Summary + " " + entry.Description + " " + doc.CategoryPath(entry.Category)).Contains(query, StringComparison.OrdinalIgnoreCase)) continue;
+                if (query != "" && !(entry.Name + " " + entry.Role + " " + entry.Gender + " " + entry.Summary + " " + entry.Description + " " + doc.CategoryPath(entry.Category)).Contains(query, StringComparison.OrdinalIgnoreCase)) continue;
                 var node = _tree.CreateItem(Folder(entry.Category)); node.SetText(0, string.IsNullOrWhiteSpace(entry.Name) ? "（待命名）" : entry.Name); node.SetMetadata(0, entry.Id); node.SetTooltipText(0, entry.Role + "\n" + entry.Summary); nodes[entry.Id] = node;
             }
             if (nodes.TryGetValue(_selected, out var selected))

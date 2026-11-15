@@ -77,7 +77,7 @@ public partial class DesignTreePage : VBoxContainer
         toolbar.AddChild(Button("自动排布", Arrange)); toolbar.AddChild(Button("查看全部", Fit)); toolbar.AddChild(Button("放大", () => _graph.Zoom = Math.Min(_graph.ZoomMax, _graph.Zoom * 1.2f))); toolbar.AddChild(Button("缩小", () => _graph.Zoom = Math.Max(_graph.ZoomMin, _graph.Zoom / 1.2f)));
         var split = new HSplitContainer { SizeFlagsVertical = SizeFlags.ExpandFill }; _editor.AddChild(split);
         _graph = new GraphEdit { SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(270, 260), ShowMenu = false, MinimapEnabled = false, RightDisconnects = true, SnappingDistance = 20, ZoomMin = .25f, ZoomMax = 2f, ConnectionLinesAntialiased = true }; split.AddChild(_graph);
-        _graph.AddThemeStyleboxOverride("panel", Box("f7faff", "d8e3f0")); _graph.AddThemeColorOverride("grid_minor", new Color("e6edf6")); _graph.AddThemeColorOverride("grid_major", new Color("ccd9ea"));
+        _graph.AddThemeStyleboxOverride("panel", Box("f7faff", "d8e3f0")); UiTheme.SetColor(_graph, "grid_minor", new Color("e6edf6")); UiTheme.SetColor(_graph, "grid_major", new Color("ccd9ea"));
         _graph.ConnectionRequest += (from, _, to, _) => ConnectVisual(from, to, false);
         _graph.DisconnectionRequest += (from, _, to, _) => ConnectVisual(from, to, true);
         _graph.NodeSelected += node => { if (!_syncing && _graphIds.TryGetValue(node.Name, out var id)) { _selected = id; RenderInspector(); } };
@@ -102,7 +102,7 @@ public partial class DesignTreePage : VBoxContainer
     /// <summary>构造执行时自动报告异常的原生按钮。</summary>
     private Button Button(string title, Action action) { var b = new Button { Text = title }; b.Pressed += () => Try(action); return b; }
     /// <summary>构造浅色卡片及选中边框。</summary>
-    private static StyleBoxFlat Box(string fill, string border) => new() { BgColor = new Color(fill), BorderColor = new Color(border), BorderWidthLeft = 1, BorderWidthRight = 1, BorderWidthTop = 1, BorderWidthBottom = 1, CornerRadiusTopLeft = 6, CornerRadiusTopRight = 6, CornerRadiusBottomLeft = 6, CornerRadiusBottomRight = 6, ContentMarginLeft = 12, ContentMarginRight = 12, ContentMarginTop = 8, ContentMarginBottom = 8 };
+    private static StyleBoxFlat Box(string fill, string border) => UiTheme.Track(new StyleBoxFlat { BgColor = new Color(fill), BorderColor = new Color(border), BorderWidthLeft = 1, BorderWidthRight = 1, BorderWidthTop = 1, BorderWidthBottom = 1, CornerRadiusTopLeft = 6, CornerRadiusTopRight = 6, CornerRadiusBottomLeft = 6, CornerRadiusBottomRight = 6, ContentMarginLeft = 12, ContentMarginRight = 12, ContentMarginTop = 8, ContentMarginBottom = 8 });
     /// <summary>清除原生布局中的旧子控件。</summary>
     private static void Clear(Node parent) { foreach (Node child in parent.GetChildren()) { parent.RemoveChild(child); child.QueueFree(); } }
     /// <summary>报告当前页内的可恢复错误。</summary>
@@ -192,7 +192,7 @@ public partial class DesignTreePage : VBoxContainer
                     visual = new GraphNode { Name = "node_" + ++_visualIndex, CustomMinimumSize = new Vector2(215, 0) }; _graph.AddChild(visual); _visuals[n.Id] = visual; _graphIds[visual.Name] = n.Id;
                     var summary = Text("", 12); summary.CustomMinimumSize = new Vector2(190, 48); visual.AddChild(summary); _summaries[n.Id] = summary;
                     visual.SetSlot(0, !DesignTreeRules.Fixed(n.Type), 0, new Color("ef343f"), n.Type != "exit" && !n.Type.StartsWith("action."), 0, new Color("ef343f"));
-                    visual.AddThemeStyleboxOverride("panel", Box("ffffff", "b9cce4")); visual.AddThemeStyleboxOverride("panel_selected", Box("f2f6ff", "ed3544")); visual.AddThemeStyleboxOverride("titlebar", Box(n.Type.StartsWith("entry.") || n.Type == "start" ? "dce9ff" : n.Type.StartsWith("state.") ? "e1f2ea" : n.Type.StartsWith("phase.") ? "f1eafa" : "eaf1fa", "c8d7eb")); visual.AddThemeStyleboxOverride("titlebar_selected", Box("dce9ff", "ed3544")); visual.AddThemeColorOverride("title_color", new Color("203650"));
+                    visual.AddThemeStyleboxOverride("panel", Box("ffffff", "b9cce4")); visual.AddThemeStyleboxOverride("panel_selected", Box("f2f6ff", "ed3544")); visual.AddThemeStyleboxOverride("titlebar", Box(n.Type.StartsWith("entry.") || n.Type == "start" ? "dce9ff" : n.Type.StartsWith("state.") ? "e1f2ea" : n.Type.StartsWith("phase.") ? "f1eafa" : "eaf1fa", "c8d7eb")); visual.AddThemeStyleboxOverride("titlebar_selected", Box("dce9ff", "ed3544")); UiTheme.SetColor(visual, "title_color", new Color("203650"));
                 }
                 visual.Title = n.Title; visual.PositionOffset = new Vector2((float)n.X, (float)n.Y); visual.Selected = n.Id == _selected;
                 string extra = n.Parameters.ContainsKey("prompt") ? DesignTreeRules.Text(n.Parameters, "prompt") : n.Type.StartsWith("entry.") ? "优先级：" + DesignTreeRules.Value(n.Parameters, "priority") : "排列序号：" + n.Order;

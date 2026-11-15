@@ -230,8 +230,8 @@ public partial class TimelineCanvas : Control
     /// <summary>绘制可见范围刻度、独立时代窄轴和点段连接线，自动抑制过密刻度。</summary>
     public override void _Draw()
     {
-        DrawRect(new Rect2(Vector2.Zero, Size), new Color("f7faff")); if (Document == null) return;
-        var font = GetThemeDefaultFont(); var ink = new Color("345778");
+        DrawRect(new Rect2(Vector2.Zero, Size), UiTheme.Color("background")); if (Document == null) return;
+        var font = GetThemeDefaultFont(); var ink = UiTheme.Color("text");
         // 基本刻度、十倍与百倍刻度逐级增强；缩远后只省略无法分辨的细线。
         double step = Document.BasicStep; while (step * _scale < 7) step *= 10;
         double first = Math.Floor((YearAt(0) - Document.ZeroYear) / step), last = Math.Ceiling((YearAt(Size.X) - Document.ZeroYear) / step);
@@ -239,23 +239,23 @@ public partial class TimelineCanvas : Control
         for (double i = first; i <= last && i - first < 2000; i++)
         {
             double relative = i * step; float x = X(relative + Document.ZeroYear); bool hundred = Math.Abs(relative / (Document.BasicStep * 100) - Math.Round(relative / (Document.BasicStep * 100))) < .000001, ten = Math.Abs(relative / (Document.BasicStep * 10) - Math.Round(relative / (Document.BasicStep * 10))) < .000001;
-            float length = hundred ? 24 : ten ? 16 : 8; var color = new Color(hundred ? "365b85" : ten ? "7998ba" : "b7cbe0");
+            float length = hundred ? 24 : ten ? 16 : 8; var color = UiTheme.Color(hundred ? "text" : "muted");
             DrawLine(new Vector2(x, _axisY), new Vector2(x, _axisY - length), color, hundred ? 3 : ten ? 2 : 1);
-            DrawLine(new Vector2(x, 0), new Vector2(x, Size.Y), new Color(hundred ? "dbe7f3" : "edf2f8"));
+            DrawLine(new Vector2(x, 0), new Vector2(x, Size.Y), UiTheme.Color(hundred ? "border" : "input"));
             string label = TimelineDocument.Number(relative); float width = font.GetStringSize(label, HorizontalAlignment.Left, -1, 12).X;
             if ((ten || step * _scale > 70 || step > Document.BasicStep) && x - width / 2 > labelRight + 10) { DrawString(font, new Vector2(x - width / 2, _axisY + 28), label, fontSize: 12, modulate: ink); labelRight = x + width / 2; }
         }
         DrawLine(new Vector2(0, _axisY), new Vector2(Size.X, _axisY), ink, 10);
         foreach (var e in Document.Entries)
         {
-            float start = X(e.Start), end = X(e.End), center = X(Center(e)); var color = e.Kind == "era" ? new Color(e.Color) : new Color("6287b3");
+            float start = X(e.Start), end = X(e.End), center = X(Center(e)); var color = e.Kind == "era" ? new Color(e.Color) : UiTheme.Color("muted");
             if (!_cards.TryGetValue(e.Id, out var card)) continue;
             var anchor = new Vector2(card.Position.X + card.Size.X / 2, e.Kind == "era" ? card.Position.Y + card.Size.Y : card.Position.Y);
             if (e.Kind == "era")
             {
                 // 限制绘制坐标，远离视口的长时代不会产生巨大图元。
                 float left = Math.Max(-20, start), right = Math.Min(Size.X + 20, end);
-                if (right >= left) { DrawRect(new Rect2(left, _axisY - 36, right - left, 8), color); DrawString(font, new Vector2(left + 6, _axisY - 42), e.Name, width: Math.Max(0, right - left - 12), fontSize: 12, modulate: new Color("183653")); }
+                if (right >= left) { DrawRect(new Rect2(left, _axisY - 36, right - left, 8), color); DrawString(font, new Vector2(left + 6, _axisY - 42), e.Name, width: Math.Max(0, right - left - 12), fontSize: 12, modulate: UiTheme.Color("text")); }
                 Arrow(anchor, new Vector2(center, _axisY - 32), color);
                 DrawCircle(new Vector2(start, _axisY - 32), 6, HandleColor); DrawCircle(new Vector2(end, _axisY - 32), 6, HandleColor);
             }

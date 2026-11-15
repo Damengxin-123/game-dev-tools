@@ -9,4 +9,15 @@
   <ItemGroup>
     <Compile Remove=".tools/**;native/**;build/**" />
   </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="HtmlAgilityPack" Version="1.13.1" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4314.35" />
+    <PackageReference Include="SharpZipLib" Version="1.4.2" />
+  </ItemGroup>
+  <!-- 正文只使用 Core 控制器，不引入 WPF 和 WinForms。 -->
+  <Target Name="RemoveUnusedWebViewUi" BeforeTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <Reference Remove="@(Reference)" Condition="$([System.String]::Copy('%(Reference.Identity)').EndsWith('Microsoft.Web.WebView2.Wpf.dll')) Or $([System.String]::Copy('%(Reference.Identity)').EndsWith('Microsoft.Web.WebView2.WinForms.dll'))" />
+    </ItemGroup>
+  </Target>
 </Project>

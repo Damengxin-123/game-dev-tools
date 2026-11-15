@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text;
 
 namespace GameDevTools;
@@ -15,6 +16,8 @@ public sealed class LoreSession : IDisposable
     public LoreDocument? Document { get; private set; }
     /// <summary>当前文件绝对路径。</summary>
     public string Path { get; private set; } = "";
+    /// <summary>包含目标路径和实时文本的修订令牌，防止跨项目或过期写入。</summary>
+    public string Revision => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Path + "\n" + Document?.Json())));
     /// <summary>是否存在未保存的修改。</summary>
     public bool Dirty => Document != null && Document.Json() != _saved;
     /// <summary>是否可以撤销。</summary>
@@ -69,6 +72,17 @@ public sealed class LoreSession : IDisposable
         EnsurePath();
         if (!File.Exists(Path) || !File.ReadAllBytes(Path).SequenceEqual(_disk)) throw new IOException("设定资料已被外部修改或移除，未覆盖磁盘。当前草稿仍保留，可另存副本。");
         string json = Document.Json(); LoreDocument.Parse(json, Kind); LevelDocument.AtomicWrite(Path, json); _disk = File.ReadAllBytes(Path); _saved = json;
+    }
+
+    /// <summary>验证候选资料并原子保存，成功后提交一次历史，失败保留原内存与历史。</summary>
+    public void ApplySaved(LoreDocument candidate)
+    {
+        if (Document == null || Dirty) throw new InvalidOperationException("资料未打开或存在未保存修改。");
+        candidate = LoreDocument.Parse(candidate.Json(), Kind);
+        var previous = Document; Document = candidate;
+        try { Save(); }
+        catch { Document = previous; throw; }
+        Commit();
     }
 
     /// <summary>恢复已保存内容，失败时不移除内存草稿。</summary>

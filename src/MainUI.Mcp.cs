@@ -3,11 +3,9 @@ using System;
 using System.Collections.Concurrent;
 using System.IO;
 using System.Linq;
-using System.Security.Cryptography;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
-using RandomNumberGenerator = System.Security.Cryptography.RandomNumberGenerator;
 
 namespace GameDevTools;
 
@@ -20,8 +18,14 @@ public partial class MainUI
     private LevelMcpTools _levelMcp = null!;
     /// <summary>物品配置分类的业务实现。</summary>
     private ItemMcpTools _itemMcp = null!;
+    /// <summary>人物与背景设定的独立业务实现。</summary>
+    private LoreMcpTools _charactersMcp = null!, _backgroundMcp = null!;
+    /// <summary>人物与背景服务的独立分类开关。</summary>
+    private CheckBox _mcpCharacters = null!, _mcpBackground = null!;
     /// <summary>物品服务分类开关。</summary>
     private CheckBox _mcpItems = null!;
+    /// <summary>独立文档库的服务分类开关。</summary>
+    private CheckBox _mcpDocuments = null!;
     /// <summary>网络到主线程的有限任务队列。</summary>
     private readonly ConcurrentQueue<(Func<Task<object>> Run, TaskCompletionSource<object> Completion)> _mcpQueue = new();
     /// <summary>端口输入。</summary>
@@ -30,20 +34,19 @@ public partial class MainUI
     private CheckBox _mcpCategory = null!;
     /// <summary>服务状态。</summary>
     private Label _mcpState = null!;
-    /// <summary>不包含密钥的调用记录。</summary>
+    /// <summary>工具调用记录。</summary>
     private Label _mcpActivity = null!;
     /// <summary>客户端配置显示区。</summary>
     private TextEdit _mcpConfig = null!;
     /// <summary>启动按钮。</summary>
     private Button _mcpStart = null!;
-    /// <summary>本机身份令牌，存入用户配置目录。</summary>
-    private string _mcpToken = "";
     /// <summary>创建分类化 MCP 管理页面。</summary>
     private void BuildMcp()
     {
-        SetProcess(false); _itemMcp = new ItemMcpTools(_itemStudio); _levelMcp = new LevelMcpTools(_session, _canvas, CaptureForMcp);
-        _mcpToken = (string)_preferences.GetValue("mcp", "token", ""); if (_mcpToken.Length < 32) { _mcpToken = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)); _preferences.SetValue("mcp", "token", _mcpToken); _preferences.Save("user://settings.cfg"); }
-        var page = Page("mcp"); page.AddChild(Text("MCP 服务", 29)); page.AddChild(Text("让 AI 连接当前工作空间，编辑关卡布局及物品、词条和图标资源。", 14, "7d8798"));
+        SetProcess(false); _charactersMcp = new LoreMcpTools(_characterStudio); _backgroundMcp = new LoreMcpTools(_backgroundStudio); _itemMcp = new ItemMcpTools(_itemStudio); _levelMcp = new LevelMcpTools(_session, _canvas, CaptureForMcp);
+        // 升级时移除旧版连接凭证，后续不再生成或保存。
+        if (_preferences.HasSectionKey("mcp", "token")) { _preferences.EraseSectionKey("mcp", "token"); SavePreferences(); }
+        var page = Page("mcp"); page.AddChild(Text("MCP 服务", 29)); page.AddChild(Text("让 AI 连接当前工作空间，编辑关卡布局、物品配置、人物设计、背景设定和独立文档库。", 14, "7d8798"));
         var controls = new HBoxContainer(); page.AddChild(controls); controls.AddChild(Text("本机端口", 13)); int configuredPort = (int)_preferences.GetValue("mcp", "port", McpServer.DefaultPort); if (configuredPort < 1024 || configuredPort > 65535 || configuredPort == 24680) configuredPort = McpServer.DefaultPort; _mcpPort = Number(configuredPort, 1024, 65535, ""); _mcpPort.Step = 1; _mcpPort.SizeFlagsHorizontal = SizeFlags.Fill; controls.AddChild(_mcpPort);
         _mcpStart = Button("启动服务", () => { if (_mcp == null) { try { StartMcp((int)_mcpPort.Value); } catch (Exception e) { Error(e); } } else StopMcp(); }, true); controls.AddChild(_mcpStart);
         _mcpState = Text("服务已停止", 13, "7d8798"); controls.AddChild(_mcpState);
@@ -58,21 +61,32 @@ public partial class MainUI
         _mcpItems = new CheckBox { Text = "物品配置", ButtonPressed = (bool)_preferences.GetValue("mcp", "items_enabled", true) }; categories.AddChild(_mcpItems);
         _mcpItems.Toggled += enabled => { if (_mcp != null) _mcp.ItemEnabled = enabled; _preferences.SetValue("mcp", "items_enabled", enabled); _preferences.Save("user://settings.cfg"); };
         categories.AddChild(Text("读取与编辑   物品 · 词条 · 分类 · 图标；写入立即保存，人工草稿优先。", 13, "576278"));
+        // 两个设定功能各自保存开关，复用同一服务连接。
+        foreach (string kind in new[] { "characters", "background" })
+        {
+            var toggle = new CheckBox { Text = LoreDocument.Label(kind), ButtonPressed = (bool)_preferences.GetValue("mcp", kind + "_enabled", true) }; categories.AddChild(toggle);
+            if (kind == "characters") _mcpCharacters = toggle; else _mcpBackground = toggle;
+            toggle.Toggled += enabled => { if (_mcp != null) { if (kind == "characters") _mcp.CharactersEnabled = enabled; else _mcp.BackgroundEnabled = enabled; } _preferences.SetValue("mcp", kind + "_enabled", enabled); _preferences.Save("user://settings.cfg"); };
+            categories.AddChild(Text("项目列表与条目   多级分类 · 全文查询 · 新增 / 修改 / 移动 / 复制 / 删除；写入立即保存。", 13, "576278"));
+        }
+        _mcpDocuments = new CheckBox { Text = "文档", ButtonPressed = (bool)_preferences.GetValue("mcp", "documents_enabled", true) }; categories.AddChild(_mcpDocuments);
+        _mcpDocuments.Toggled += enabled => { if (_mcp != null) _mcp.DocumentsEnabled = enabled; _preferences.SetValue("mcp", "documents_enabled", enabled); SavePreferences(); };
+        categories.AddChild(Text("独立文档库   查询 / 富文本读写 / 分类 / 移动 / 删除；写入立即保存，文档处于编辑状态时拒绝写入。", 13, "576278"));
         var help = new VBoxContainer(); page.AddChild(Card(help));
         var helpActions = new HBoxContainer(); help.AddChild(helpActions); helpActions.AddChild(Text("功能说明查询", 18)); helpActions.AddChild(Spacer());
         helpActions.AddChild(Button("复制 AI 功能使用提示词", () => { try { EnableAiFunctionHelp(); } catch (Exception e) { Error(e); } }, true));
         help.AddChild(Text("将提示词交给 AI，它会按你的任务查询说明并调用接口；点击时自动启动服务。", 13, "576278"));
         page.AddChild(Text("客户端连接配置", 18)); page.AddChild(Text("支持 Streamable HTTP；Codex 请复制 TOML 配置，其他客户端使用 JSON。分类变更后刷新工具列表。", 13, "7d8798"));
         _mcpConfig = new TextEdit { Editable = false, CustomMinimumSize = new Vector2(0, 180), SizeFlagsVertical = SizeFlags.ExpandFill }; page.AddChild(_mcpConfig);
-        var actions = new HBoxContainer(); page.AddChild(actions); actions.AddChild(Button("复制连接配置", () => DisplayServer.ClipboardSet(_mcpConfig.Text))); actions.AddChild(Button("复制 Codex 配置", () => { DisplayServer.ClipboardSet(BuildCodexMcpConfig()); _mcpActivity.Text = "Codex 配置已复制，请追加或更新 ~/.codex/config.toml 中的 game_dev_tools 条目。"; })); actions.AddChild(Button("重新生成访问密钥", () => { bool running = _mcp != null; StopMcp(); _mcpToken = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)); _preferences.SetValue("mcp", "token", _mcpToken); _preferences.Save("user://settings.cfg"); if (running) { try { StartMcp((int)_mcpPort.Value); } catch (Exception e) { Error(e); } } UpdateMcpConfig(); }));
+        var actions = new HBoxContainer(); page.AddChild(actions); actions.AddChild(Button("复制连接配置", () => DisplayServer.ClipboardSet(_mcpConfig.Text))); actions.AddChild(Button("复制 Codex 配置", () => { DisplayServer.ClipboardSet(BuildCodexMcpConfig()); _mcpActivity.Text = "Codex 配置已复制，请追加或更新 ~/.codex/config.toml 中的 game_dev_tools 条目。"; }));
         _mcpActivity = Text("尚无工具调用", 12, "7d8798"); page.AddChild(_mcpActivity);
         _mcpPort.ValueChanged += _ => UpdateMcpConfig(); UpdateMcpConfig();
         if (auto.ButtonPressed && !_checking) { try { StartMcp((int)_mcpPort.Value); } catch (Exception e) { _mcpState.Text = "启动失败：" + e.Message; } }
     }
     /// <summary>生成当前地址的客户端 JSON 配置。</summary>
     private void UpdateMcpConfig()
-    { _mcpConfig.Text = JsonSerializer.Serialize(new { mcpServers = new { game_dev_tools = new { type = "http", url = $"http://127.0.0.1:{(int)_mcpPort.Value}/mcp", headers = new { Authorization = "Bearer " + _mcpToken } } } }, new JsonSerializerOptions { WriteIndented = true }); }
-    /// <summary>生成 Codex 原生 TOML 配置，包含当前地址、鉴权及可选连接设置。</summary>
+    { _mcpConfig.Text = JsonSerializer.Serialize(new { mcpServers = new { game_dev_tools = new { type = "http", url = $"http://127.0.0.1:{(int)_mcpPort.Value}/mcp" } } }, new JsonSerializerOptions { WriteIndented = true }); }
+    /// <summary>生成 Codex 原生 TOML 配置，包含当前地址及可选连接设置。</summary>
     internal string BuildCodexMcpConfig()
     {
         string url = $"http://127.0.0.1:{(int)_mcpPort.Value}/mcp";
@@ -84,7 +98,6 @@ public partial class MainUI
             required = false
             startup_timeout_sec = 10.00
             tool_timeout_sec = 65.00
-            http_headers = { Authorization = {{JsonSerializer.Serialize("Bearer " + _mcpToken)}} }
             """;
     }
 
@@ -97,10 +110,10 @@ public partial class MainUI
             请通过以下本机 MCP 服务，按我的任务自行查询功能使用说明，然后直接调用对应接口完成任务。收到这段提示词后先查询功能索引；如果还没有具体任务，简要说明可用功能并等待我的任务，不要自行修改数据。
 
             连接方式：Streamable HTTP。服务地址：{{{_mcp!.Url}}}
-            MCP 客户端连接配置（含本机访问密钥）：
+            MCP 客户端连接配置：
             {{{_mcpConfig.Text}}}
 
-            若已经连接此地址，请刷新工具列表。HTTP 请求携带配置中的 Authorization，以及 Content-Type: application/json、Accept: application/json, text/event-stream。
+            若已经连接此地址，请刷新工具列表。HTTP 请求使用 Content-Type: application/json、Accept: application/json, text/event-stream。
             先调用 initialize（protocolVersion: 2025-11-25，capabilities: {}，clientInfo: {name: "function-assistant", version: "1.0"}），再发送 notifications/initialized，然后调用 tools/list。后续 HTTP 请求使用协商得到的 MCP-Protocol-Version；服务无需会话 ID。
 
             功能说明查询接口为 help.query。首次 tools/call 参数：
@@ -111,9 +124,9 @@ public partial class MainUI
 
             返回 categories 为功能索引；matches 包含分类启用状态 enabled、前提条件 prerequisites、操作流程 workflow、实际工具声明 tool（含 inputSchema）、具体约束 usage 和 tools/call 示例 example。读取这些说明后按真实参数直接完成我提出的任务，无需我再粘贴各个功能的说明。
             当我说“把你的想法画给我”等绘图任务时，先查询关卡设计说明并调用 project.get_workspace。根据任务使用当前项目或调用 project.create 新建项目；未指定存放位置时可省略 parent，使用默认“游戏设计项目”目录。调用 level.create 新建一张中文命名的空白关卡，避免覆盖已有布局；每次创建或切换前重新获取 workspaceRevision 并传入 expectedWorkspaceRevision。查询预设后用 level.apply 分批画出有名称、尺度清楚的布局；完成后调用 level.view 显示全图、level.capture 看图检查，并用最新路径和 revision 调用 level.save 保存。向我说明设计想法及保存位置。没有匹配时缩短关键词或按索引中的完整接口名重查，不要猜测接口。说明中未提供 MCP 接口的页面暂时不能直接调用。
-            说明查询始终可用，无需打开项目。业务执行需对应分类启用。项目创建和打开无需预先打开关卡；绘图前通过接口准备目标项目和关卡。物品操作需打开物品目录。分类未启用时提示我在软件中启用。修改前读取实际目标、版本和 ID，示例占位值必须替换；版本冲突时重新读取，有人工草稿或拖动时等待用户完成。关卡绘图先更新内存，再通过 level.save 显式保存；物品写入成功立即保存。仅执行我已提出任务范围内的操作。
+            说明查询始终可用，无需打开项目。业务执行需对应分类启用。项目创建和打开无需预先打开关卡；绘图前通过接口准备目标项目和关卡。物品操作需打开物品目录。分类未启用时提示我在软件中启用。修改前读取实际目标、版本和 ID，示例占位值必须替换；版本冲突时重新读取，有人工草稿或拖动时等待用户完成。关卡绘图先更新内存，再通过 level.save 显式保存；物品、人物设计与背景设定写入成功立即保存。人物设计和背景设定用各自 get_document 读取当前项目资料库与分类，按返回的字符串 revision 和真实 ID 编辑；不需要打开关卡，有人工未保存修改时等待用户处理。文档库使用 documents.*，无需游戏项目；先 get_library 获取 revision，list_documents 查找，get_document 读取已保存的 HTML。写入立即保存，文档处于编辑状态时请用户保存并关闭，锁定文档不接收密码。仅执行我已提出任务范围内的操作。
 
-            长度用米、时间用秒，显示两位小数。请保持软件和服务运行；本机回环地址需要 AI 客户端能够访问同一台电脑。连接密钥仅用于本机服务鉴权。
+            长度用米、时间用秒，显示两位小数。请保持软件和服务运行；本机回环地址需要 AI 客户端能够访问同一台电脑。
             """;
         if (copyToClipboard) DisplayServer.ClipboardSet(prompt);
         _mcpActivity.Text = "功能使用提示词已生成；AI 可通过 help.query 自行查询说明。";
@@ -133,7 +146,7 @@ public partial class MainUI
         return prompt;
     }
 
-    /// <summary>生成指向当前关卡的中文提示词，包含鉴权、握手及完整数据读取方法。</summary>
+    /// <summary>生成指向当前关卡的中文提示词，包含连接、握手及完整数据读取方法。</summary>
     private string BuildLevelReadPrompt()
     {
         string target = JsonSerializer.Serialize(new { project = _game!.Name, title = _session.Document.Title, path = _session.Path }, LevelDocument.Options);
@@ -144,10 +157,10 @@ public partial class MainUI
             {{{target}}}
 
             连接方式：Streamable HTTP。服务地址：{{{_mcp!.Url}}}
-            MCP 客户端连接配置（包含本机访问密钥）：
+            MCP 客户端连接配置：
             {{{_mcpConfig.Text}}}
 
-            如果客户端已经连接该地址，请刷新工具列表。HTTP 请求使用 Content-Type: application/json、Accept: application/json, text/event-stream，并携带配置中的 Authorization 请求头。
+            如果客户端已经连接该地址，请刷新工具列表。HTTP 请求使用 Content-Type: application/json、Accept: application/json, text/event-stream。
             按标准 MCP 流程先调用 initialize（protocolVersion: 2025-11-25，capabilities: {}，clientInfo: {name: "level-reader", version: "1.0"}），再发送 notifications/initialized，然后调用 tools/list。
 
             获取完整关卡数据的 tools/call 参数：
@@ -157,13 +170,13 @@ public partial class MainUI
             需要分批检查时使用 level.list_objects（支持 query、preset、kind、offset、limit），再用 level.get_objects 按 ids 获取详情；需要查看布局图片时调用 level.capture，参数 {"width":1280}。
             长度单位为米，时间单位为秒，显示保留两位小数；X 向右、Y 向下。颜色包含透明度时采用 #AARRGGBB。读取包含当前未保存的正式对象修改，尚未完成的绘图草稿请根据 hasDraft 状态提示用户先完成。
 
-            服务由本机软件提供，请在读取期间保持软件运行并保持此关卡打开。连接配置中的访问密钥仅用于连接该本机服务。
+            服务由本机软件提供，请在读取期间保持软件运行并保持此关卡打开。
             """;
     }
     /// <summary>启动本地服务，只有启动成功才保存端口。</summary>
     public void StartMcp(int port, bool persist = true)
     {
-        StopMcp(); _mcp = new McpServer(port, _mcpToken, QueueMcp) { LevelEnabled = _mcpCategory.ButtonPressed, ItemEnabled = _mcpItems.ButtonPressed }; _mcpPort.Value = port; _mcpPort.Editable = false;
+        StopMcp(); _mcp = new McpServer(port, QueueMcp) { LevelEnabled = _mcpCategory.ButtonPressed, ItemEnabled = _mcpItems.ButtonPressed, CharactersEnabled = _mcpCharacters.ButtonPressed, BackgroundEnabled = _mcpBackground.ButtonPressed, DocumentsEnabled = _mcpDocuments.ButtonPressed }; _mcpPort.Value = port; _mcpPort.Editable = false;
         if (persist) { _preferences.SetValue("mcp", "port", port); _preferences.Save("user://settings.cfg"); } _mcpState.Text = "运行中  " + _mcp.Url; _mcpStart.Text = "停止服务"; SetProcess(true);
     }
     /// <summary>关闭监听器并丢弃尚未执行的请求。</summary>
@@ -175,7 +188,26 @@ public partial class MainUI
         cancel.ThrowIfCancellationRequested(); if (_mcpQueue.Count >= 32) throw new InvalidOperationException("工具请求繁忙，请稍后重试。");
         var completion = new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
         using var registration = cancel.Register(() => completion.TrySetCanceled(cancel));
-        _mcpQueue.Enqueue((async () => { cancel.ThrowIfCancellationRequested(); bool itemTool = name.StartsWith("item.", StringComparison.Ordinal); bool projectTool = ProjectMcpTools.Names.Contains(name); if (!projectTool && !_checking && (itemTool ? _itemStudio.Store == null : _game == null || _session.Path == "")) throw new InvalidOperationException("请先打开游戏项目及对应的关卡或物品数据。"); if ((itemTool ? _mcp?.ItemEnabled : _mcp?.LevelEnabled) != true) throw new InvalidOperationException("该功能分类已关闭。"); _mcpActivity.Text = $"{DateTime.Now:HH:mm:ss}  执行 {name}"; var result = projectTool ? ExecuteProjectMcp(name, args) : itemTool ? _itemMcp.Execute(name, args) : await _levelMcp.Execute(name, args); _mcpActivity.Text = $"{DateTime.Now:HH:mm:ss}  已完成 {name}"; return result; }, completion));
+        _mcpQueue.Enqueue((async () =>
+        {
+            cancel.ThrowIfCancellationRequested();
+            if (name.StartsWith("documents.", StringComparison.Ordinal))
+            {
+                if (_mcp?.DocumentsEnabled != true) throw new InvalidOperationException("文档分类已关闭。");
+                _mcpActivity.Text = $"{DateTime.Now:HH:mm:ss}  执行 {name}";
+                var documentsResult = await DocumentMcpTools.Execute(_documentsStudio, name, args, cancel);
+                _mcpActivity.Text = $"{DateTime.Now:HH:mm:ss}  已完成 {name}";
+                return documentsResult;
+            }
+            bool itemTool = name.StartsWith("item.", StringComparison.Ordinal), charactersTool = name.StartsWith("characters.", StringComparison.Ordinal), backgroundTool = name.StartsWith("background.", StringComparison.Ordinal);
+            bool loreTool = charactersTool || backgroundTool, projectTool = ProjectMcpTools.Names.Contains(name);
+            if (!projectTool && !_checking && (loreTool ? _game == null : itemTool ? _itemStudio.Store == null : _game == null || _session.Path == "")) throw new InvalidOperationException("请先打开游戏项目及对应功能数据；人物设计和背景设定无需打开关卡。");
+            if ((charactersTool ? _mcp?.CharactersEnabled : backgroundTool ? _mcp?.BackgroundEnabled : itemTool ? _mcp?.ItemEnabled : _mcp?.LevelEnabled) != true) throw new InvalidOperationException("该功能分类已关闭。");
+            _mcpActivity.Text = $"{DateTime.Now:HH:mm:ss}  执行 {name}";
+            if (loreTool && !name.EndsWith(".get_document") && !name.EndsWith(".list_entries") && !name.EndsWith(".get_entry")) CheckMcpFileInteraction();
+            var result = projectTool ? ExecuteProjectMcp(name, args) : charactersTool ? _charactersMcp.Execute(name, args) : backgroundTool ? _backgroundMcp.Execute(name, args) : itemTool ? _itemMcp.Execute(name, args) : await _levelMcp.Execute(name, args);
+            _mcpActivity.Text = $"{DateTime.Now:HH:mm:ss}  已完成 {name}"; return result;
+        }, completion));
         return await completion.Task;
     }
     /// <summary>只在服务运行时处理工具队列，网络线程不直接修改场景。</summary>
@@ -191,6 +223,6 @@ public partial class MainUI
         string path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "game-dev-mcp-" + Guid.NewGuid().ToString("N") + ".png");
         try { await ExportPng(path, width, false); return await File.ReadAllBytesAsync(path); } finally { if (File.Exists(path)) File.Delete(path); }
     }
-    /// <summary>提供验证使用的本机地址与令牌，不写入日志。</summary>
-    public (string Url, string Token) McpConnection() => (_mcp?.Url ?? "", _mcpToken);
+    /// <summary>提供验证使用的本机服务地址。</summary>
+    public string McpUrl() => _mcp?.Url ?? "";
 }

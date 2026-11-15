@@ -20,7 +20,7 @@ public partial class MainUI
 
     /// <summary>收集各功能页待保护的修改，供 AI 查询及切换前检查。</summary>
     private string[] McpUnsavedAreas() => new[] {
-        (_session.Dirty || _canvas.HasDraft, "关卡布局"), (_itemStudio.Dirty, "物品配置"),
+        (_uiDesignStudio.Dirty, "UI 设计"), (_session.Dirty || _canvas.HasDraft, "关卡布局"), (_itemStudio.Dirty, "物品配置"),
         (_resourceStudio.Dirty, "资源管理"), (_characterStudio.Dirty, "人物设计"), (_backgroundStudio.Dirty, "背景设定"),
         (_timelineStudio.Dirty, "时间线"), (_behaviorStudio.Dirty, "行为树"), (_interactionStudio.Dirty, "交互树")
     }.Where(p => p.Item1).Select(p => p.Item2).ToArray();
@@ -28,7 +28,7 @@ public partial class MainUI
     /// <summary>对项目、关卡、修订号及未保存状态生成工作空间令牌，防止排队请求切换过期目标。</summary>
     private string McpWorkspaceRevision() => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new {
         project = _game?.DirectoryPath, level = _session.Path, revision = _levelMcp.Revision,
-        itemRevision = _itemStudio.Store?.Revision, unsaved = McpUnsavedAreas(), hasDraft = _canvas.HasDraft, interacting = _canvas.IsInteracting
+        itemRevision = _itemStudio.Store?.Revision, charactersRevision = _characterStudio.Session.Revision, backgroundRevision = _backgroundStudio.Session.Revision, unsaved = McpUnsavedAreas(), hasDraft = _canvas.HasDraft, interacting = _canvas.IsInteracting
     }, McpServer.Json))));
 
     /// <summary>将项目操作结果包装为标准 MCP 内容。</summary>
@@ -67,7 +67,7 @@ public partial class MainUI
     /// <summary>保护正在拖动、文件确认及尚未失焦的数值输入，不自动完成绘图草稿。</summary>
     private void CheckMcpFileInteraction()
     {
-        if (_canvas.HasDraft || _canvas.IsInteracting || Input.IsMouseButtonPressed(MouseButton.Left) || Input.IsMouseButtonPressed(MouseButton.Middle) ||
+        if (_uiDesignStudio.HasModalInteraction || _canvas.HasDraft || _canvas.IsInteracting || Input.IsMouseButtonPressed(MouseButton.Left) || Input.IsMouseButtonPressed(MouseButton.Middle) ||
             _afterGuard != null || _afterSave != null || GetChildren().OfType<Window>().Any(w => w.Visible && w.Exclusive))
             throw new InvalidOperationException("用户正在绘制、拖动或处理弹窗，请完成当前操作后重试。");
         // 与原生保存的失焦行为保持一致，先提交数字框中的原始文本，再校验文档版本。

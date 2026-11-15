@@ -69,7 +69,7 @@ public partial class ItemStudioPage : VBoxContainer
         var scroll = new ScrollContainer { SizeFlagsVertical = SizeFlags.ExpandFill, HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled }; editor.AddChild(scroll);
         _form = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; _form.AddThemeConstantOverride("separation", 9); scroll.AddChild(_form);
         _status = Label("", 12); _status.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis; AddChild(_status);
-        _images = new FileDialog { Title = "导入物品图标", FileMode = FileDialog.FileModeEnum.OpenFiles, Access = FileDialog.AccessEnum.Filesystem, Filters = ["*.png,*.jpg,*.jpeg,*.webp,*.bmp ; 图标图片"] }; _images.Title = "导入物品图标"; AddChild(_images);
+        _images = new FileDialog { Title = "导入物品图标", FileMode = FileDialog.FileModeEnum.OpenFiles, Access = FileDialog.AccessEnum.Filesystem, Filters = ["*.png,*.jpg,*.jpeg,*.webp,*.bmp ; 图标图片"], UseNativeDialog = true }; _images.Title = "导入物品图标"; AddChild(_images);
         _images.FilesSelected += paths => { if (Store == null) return; PickCategory("assets", "选择图标导入分类", _kind == "assets" && _category != "" ? _category : "通用", category => Try(() => { Store.ImportImages(paths, category); Refresh(); })); };
         string root = OS.HasFeature("editor") ? ProjectSettings.GlobalizePath("res://") : Path.GetDirectoryName(OS.GetExecutablePath())!;
         string data = Path.Combine(root, "数据", "物品配置");

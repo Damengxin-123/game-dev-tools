@@ -45,7 +45,7 @@ public partial class TimelineCard : PanelContainer
         CustomMinimumSize = new Vector2(270, 0); Size = new Vector2(270, 0);
         _normalFrame = Frame("b9cfe5"); _selectedFrame = Frame("ef343f");
         var column = new VBoxContainer(); AddChild(column);
-        _header = new Label { Text = "拖动卡片", MouseFilter = MouseFilterEnum.Stop, MouseDefaultCursorShape = CursorShape.Drag, CustomMinimumSize = new Vector2(0, 24) }; _header.AddThemeColorOverride("font_color", new Color("315ee7")); column.AddChild(_header);
+        _header = new Label { Text = "拖动卡片", MouseFilter = MouseFilterEnum.Stop, MouseDefaultCursorShape = CursorShape.Drag, CustomMinimumSize = new Vector2(0, 24) }; UiTheme.SetColor(_header, "font_color", new Color("315ee7")); column.AddChild(_header);
         _header.GuiInput += input => { if (input is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true }) { Canvas.BeginCardDrag(EntryId); _header.AcceptEvent(); } };
         _title = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart, CustomMinimumSize = new Vector2(250, 0), MaxLinesVisible = 2 }; _title.AddThemeFontSizeOverride("font_size", 16); column.AddChild(_title);
         _name = new LineEdit { PlaceholderText = "时间点归档名称" }; column.AddChild(_name);
@@ -53,7 +53,7 @@ public partial class TimelineCard : PanelContainer
         _name.FocusExited += () => { if (Canvas.Entry(EntryId) is { } e && string.IsNullOrWhiteSpace(e.Name)) e.Name = "未命名"; Canvas.CommitEdit(); };
         _start = DateField(column, "年份"); _end = DateField(column, "结束", true);
         _start.ValueChanged += value => ChangeDate(value, false); _end.ValueChanged += value => ChangeDate(value, true);
-        _era = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart, CustomMinimumSize = new Vector2(250, 0) }; _era.AddThemeFontSizeOverride("font_size", 12); _era.AddThemeColorOverride("font_color", new Color("426786")); column.AddChild(_era);
+        _era = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart, CustomMinimumSize = new Vector2(250, 0) }; _era.AddThemeFontSizeOverride("font_size", 12); UiTheme.SetColor(_era, "font_color", new Color("426786")); column.AddChild(_era);
         _description = new TextEdit { PlaceholderText = "设定描述：这一年／这段时间发生了什么？", CustomMinimumSize = new Vector2(250, 70), WrapMode = TextEdit.LineWrappingMode.Boundary }; column.AddChild(_description);
         _description.TextChanged += () => { if (!_syncing && Canvas.Entry(EntryId) is { } e) { e.Description = _description.Text; Canvas.NotifyDraft(); } }; _description.FocusExited += Canvas.CommitEdit;
         _preview = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart, CustomMinimumSize = new Vector2(250, 0), MaxLinesVisible = 3, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis }; _preview.AddThemeFontSizeOverride("font_size", 12); column.AddChild(_preview);
@@ -108,5 +108,5 @@ public partial class TimelineCard : PanelContainer
     }
 
     /// <summary>初始化可复用边框，不在鼠标移动时重新分配样式资源。</summary>
-    private static StyleBoxFlat Frame(string border) => new() { BgColor = Colors.White, BorderColor = new Color(border), BorderWidthLeft = 2, BorderWidthRight = 2, BorderWidthTop = 2, BorderWidthBottom = 2, CornerRadiusTopLeft = 6, CornerRadiusTopRight = 6, CornerRadiusBottomLeft = 6, CornerRadiusBottomRight = 6, ContentMarginLeft = 10, ContentMarginRight = 10, ContentMarginTop = 6, ContentMarginBottom = 8 };
+    private static StyleBoxFlat Frame(string border) => UiTheme.Track(new StyleBoxFlat { BgColor = Colors.White, BorderColor = new Color(border), BorderWidthLeft = 2, BorderWidthRight = 2, BorderWidthTop = 2, BorderWidthBottom = 2, CornerRadiusTopLeft = 6, CornerRadiusTopRight = 6, CornerRadiusBottomLeft = 6, CornerRadiusBottomRight = 6, ContentMarginLeft = 10, ContentMarginRight = 10, ContentMarginTop = 6, ContentMarginBottom = 8 });
 }

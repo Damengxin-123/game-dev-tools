@@ -20,7 +20,7 @@ public static class McpHelpTools
     }];
 
     /// <summary>查询说明并附带实时分类状态；仅生成文档，不读取或修改业务数据。</summary>
-    public static object Execute(JsonElement args, bool levelEnabled, bool itemEnabled)
+    public static object Execute(JsonElement args, bool levelEnabled, bool itemEnabled, bool charactersEnabled = true, bool backgroundEnabled = true, bool documentsEnabled = true)
     {
         if (args.ValueKind != JsonValueKind.Object || args.EnumerateObject().Any(p => p.Name != "query")) throw new ArgumentException("arguments 必须是对象，且仅支持 query 参数。");
         string query = "";
@@ -37,6 +37,15 @@ public static class McpHelpTools
             new { id = "item", title = "物品配置", aliases = "物品 词条 图标 资源 分类 稀有度 角色属性", enabled = itemEnabled,
                 prerequisites = "在 MCP 服务页启用物品配置，并在物品配置页打开目标数据目录；不是资源管理页面的通用文件操作接口。",
                 workflow = new[] { "调用 item.get_catalog 获取当前整数 revision、有效分类、属性、效果和 itemExample、affixExample。", "用 item.list_records 搜索，或用 item.get_record 读取完整记录；kind 为 items（物品）、affixes（词条）、assets（图标）。", "按读取到的真实字段构造记录；所有写入使用最新整数 expectedRevision，后续写入使用上一次返回的 revision。示例中的 0 只是占位，不能照抄。", "成功写入立即保存并刷新界面。人工草稿未保存、外部文件改动、锁或引用冲突时先解决冲突，重新读取后再操作；不要覆盖用户修改。" }, catalog = ItemMcpTools.Catalog() },
+            new { id = "characters", title = "人物设计", aliases = "人物 角色 NPC 怪物 简介 正文 设定 项目列表 分类", enabled = charactersEnabled,
+                prerequisites = "在 MCP 服务页启用人物设计，并创建或打开游戏项目；无需打开关卡。项目创建与切换可复用 project.*，该组工具位于关卡设计分类。",
+                workflow = new[] { "先调用 characters.get_document 获取项目资料路径、当前字符串 revision 和多级分类 ID。", "用 list_entries 全文搜索和分页，get_entry 读取名称、类型、简介与完整正文。includeEntries=true 可一次读取完整资料库。", "写入前核对目标和最新 revision；save_entry 省略 id 新建，带 id 仅修改提供字段，category 使用分类 ID。edit_category 管理目录，duplicate_entry 复制，delete_entry 删除。", "成功写入立即保存并刷新页面，保留界面撤销历史。存在人工未保存内容、弹窗或外部文件冲突时拒绝写入；失败后重新读取，不自动保存人工草稿。" }, catalog = LoreMcpTools.Catalog("characters") },
+            new { id = "background", title = "背景设定", aliases = "背景 世界观 历史 地理 组织 规则 正文 设定 项目列表 分类", enabled = backgroundEnabled,
+                prerequisites = "在 MCP 服务页启用背景设定，并创建或打开游戏项目；无需打开关卡。项目创建与切换可复用 project.*，该组工具位于关卡设计分类。",
+                workflow = new[] { "先调用 background.get_document 获取项目资料路径、当前字符串 revision 和多级分类 ID。", "用 list_entries 全文搜索和分页，get_entry 读取名称、类型、简介与完整正文。includeEntries=true 可一次读取完整资料库。", "写入前核对目标和最新 revision；save_entry 省略 id 新建，带 id 仅修改提供字段，category 使用分类 ID。edit_category 管理目录，duplicate_entry 复制，delete_entry 删除。", "成功写入立即保存并刷新页面，保留界面撤销历史。存在人工未保存内容、弹窗或外部文件冲突时拒绝写入；失败后重新读取，不自动保存人工草稿。" }, catalog = LoreMcpTools.Catalog("background") },
+            new { id = "documents", title = "文档", aliases = "富文本 HTML 文档库 分类 正文 样式 DaDocH", enabled = documentsEnabled,
+                prerequisites = "启用文档分类；无需打开游戏项目。仅访问本工具的独立文档库。",
+                workflow = new[] { "调用 documents.get_library 读取分类及 revision；list_documents 按标题或分类分页查找，get_document 读取已保存的 HTML 与样式。", "save_document 省略 id 新建，提供 id 仅更新指定字段；写入必须使用最新 expectedRevision，立即保存并刷新列表。", "move_document 移动排序；edit_category 新建、重命名或删除空分类；delete_document 删除指定记录。", "文档处于编辑状态时拒绝写入，请用户先保存并关闭。锁定文档读取失败，不通过 MCP 接收密码或更改密码锁。HTML 图片只接受内嵌 data URL。" }, catalog = DocumentMcpTools.Catalog() },
             new { id = "help", title = "功能说明", aliases = "帮助 使用说明 功能查询", enabled = true,
                 prerequisites = "保持软件与本机 MCP 服务运行，无需打开项目。", workflow = new[] { "空 query 获取索引；再用中文关键词、分类 ID 或完整工具名查询详情。", "查看 enabled、前提条件、workflow、inputSchema 和 example，再按用户任务调用业务接口。", "分类关闭时只能查阅说明，请用户在软件中启用；未找到时缩短关键词，不要猜测不存在的接口。" }, catalog = Catalog() }
         };
@@ -80,11 +89,39 @@ public static class McpHelpTools
         "item.edit_category" => "add 时 path 是父路径，name 是新单层名称；rename 时 path 是目标且 name 必填；delete 只能删除空分类。重命名联动下级记录。",
         "item.import_resources" => "paths 为当前服务所在电脑的真实绝对图片路径，一次 1 至 200 项；category 使用实际有效资源分类。",
         "item.get_image" => "id 必须来自 kind=assets 的登记图标，返回 MCP image 缩略图内容。",
+        _ when name.StartsWith("documents.") => "先 get_library 读取最新 revision。写入传 expectedRevision，自动保存。正文为 HTML；局部更新保留未提供的字段。人工文档处于编辑状态时拒绝写入；只读返回已保存内容。分类为单层，default 为默认分类。MCP 不提供密码和导入导出弹窗接口。",
+        _ when name.StartsWith("characters.") || name.StartsWith("background.") => "分类目录和条目使用稳定 ID；空 parent 或 category 为根目录。edit_category 的 add 新建、update 重命名或移动、delete 仅删空分类；save_entry 只覆盖提供字段。所有写入传入本功能当前资料库最新字符串 expectedRevision，成功立即保存；人工修改未保存时拒绝写入。",
         _ => "query 留空返回功能索引；中文关键词返回相关功能，完整接口名仅返回该接口。"
     };
 
     /// <summary>提供与实际参数模式对应的调用参数模板；动态标识由 AI 读取后替换。</summary>
-    private static JsonElement Example(string name) => JsonSerializer.Deserialize<JsonElement>(name switch {
+    private static JsonElement Example(string name)
+    {
+        if (name.StartsWith("documents."))
+        {
+            return JsonSerializer.SerializeToElement(name switch {
+                "documents.save_document" => (object)new { expectedRevision = "最新revision", document = new { title = "海滨策划", html = "<h1>海滨新城</h1><p>设计正文</p>" } },
+                "documents.get_document" => new { id = "文档ID" },
+                "documents.delete_document" => new { id = "文档ID", expectedRevision = "最新revision" },
+                "documents.move_document" => new { id = "文档ID", categoryId = "default", expectedRevision = "最新revision" },
+                "documents.edit_category" => new { action = "add", name = "策划", expectedRevision = "最新revision" },
+                "documents.list_documents" => new { search = "海滨", offset = 0, limit = 50 },
+                _ => new { }
+            });
+        }
+        if (name.StartsWith("characters.") || name.StartsWith("background."))
+        {
+            string operation = name[(name.IndexOf('.') + 1)..];
+            return JsonSerializer.SerializeToElement(operation switch {
+                "get_document" => (object)new { includeEntries = true },
+                "list_entries" => new { search = "海港", offset = 0, limit = 50 },
+                "get_entry" => new { id = "读取到的条目ID" },
+                "save_entry" => new { expectedRevision = "当前功能最新revision", entry = new { name = "港口记录", summary = "海滨新城的日常", description = "完整设定正文\n保留换行" } },
+                "edit_category" => new { action = "add", name = "海港", parent = "", expectedRevision = "当前功能最新revision" },
+                _ => new { id = "读取到的条目ID", expectedRevision = "当前功能最新revision" }
+            }, McpServer.Json);
+        }
+        return JsonSerializer.Deserialize<JsonElement>(name switch {
         "project.create" => "{\"name\":\"海滨构想\",\"expectedWorkspaceRevision\":\"刚读取的workspaceRevision\"}",
         "project.open" => "{\"path\":\"从最近项目读取的绝对目录\",\"expectedWorkspaceRevision\":\"刚读取的workspaceRevision\"}",
         "level.create" => "{\"title\":\"海滨广场方案\",\"expectedWorkspaceRevision\":\"刚读取的workspaceRevision\"}",
@@ -107,4 +144,5 @@ public static class McpHelpTools
         Name => "{\"query\":\"关卡设计\"}",
         _ => "{}"
     });
+    }
 }

@@ -50,6 +50,7 @@ public static class SmokeChecks
         canvas.Duplicate(); Require(session.Document.Objects[2].Name == "村民家 2", "复制编号对象继续递增而不叠加后缀"); canvas.History(false);
         Require(ObjectNaming.Next("路灯 副本 副本", new[] { "路灯", "路灯 1", "路灯 3" }) == "路灯 4", "兼容旧副本名称并跳过已有序号");
         canvas.Reorder(0); canvas.History(false); canvas.Delete(true);
+        await ui.CheckLevelInteractions(visual);
         session.Reset(Presets.Demo()); canvas.Cancel(); canvas.Select(-1); canvas.Sync(); canvas.Fit();
         string svg = VectorExport.Svg(session.Document, 1024, true, true); var xml = XDocument.Parse(svg); XNamespace ns = "http://www.w3.org/2000/svg";
         Require(LevelDocument.Parse(xml.Root!.Element(ns + "metadata")!.Value).Json() == session.Document.Json(), "SVG 完整元数据");

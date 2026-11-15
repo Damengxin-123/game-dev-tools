@@ -79,7 +79,7 @@ public partial class TimelinePage : VBoxContainer
         _unsaved.Confirmed += () => { if (Save()) ContinueGuard(); };
         _unsaved.CustomAction += _ => Try(() => { Session.Discard(); Canvas.RefreshVisuals(); Refresh(); ContinueGuard(); });
         _unsaved.Canceled += () => _afterGuard = null;
-        _copy = new FileDialog { Title = "另存时间线副本", FileMode = FileDialog.FileModeEnum.SaveFile, Access = FileDialog.AccessEnum.Filesystem, Filters = new[] { "*.timeline.json ; 时间线文件" }, UseNativeDialog = false }; AddChild(_copy);
+        _copy = new FileDialog { Title = "另存时间线副本", FileMode = FileDialog.FileModeEnum.SaveFile, Access = FileDialog.AccessEnum.Filesystem, Filters = new[] { "*.timeline.json ; 时间线文件" }, UseNativeDialog = true }; AddChild(_copy);
         _copy.FileSelected += path => Try(() => { Canvas.Flush(); if (string.Equals(Path.GetFullPath(path), Session.Path, StringComparison.OrdinalIgnoreCase)) { Save(); return; } if (File.Exists(path + ".lock")) throw new IOException("目标时间线已有编辑锁。"); if (Session.Document is { } doc) { TimelineDocument.Parse(doc.Json()); LevelDocument.AtomicWrite(path, doc.Json()); Report("已另存副本，当前时间线的未保存状态保持不变。" ); } });
         Refresh();
     }

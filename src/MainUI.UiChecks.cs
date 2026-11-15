@@ -4,7 +4,6 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
-using System.Net.Http.Headers;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
@@ -22,15 +21,15 @@ public partial class MainUI
         // 失败时保留具体的功能名称，避免笼统的验证错误。
         void Require(bool value, string message) { if (!value) throw new InvalidOperationException("界面验证失败：" + message); }
         Require(TranslationServer.Translate("Swatches").ToString() == "预设颜色" && TranslationServer.Translate("Cancel").ToString() == "取消", "原生取色和弹窗中文翻译");
-        Require(((StyleBoxFlat)GetThemeStylebox("embedded_border", "Window")).BgColor.R > .9f, "原生标题栏使用浅色主题");
+        Require(((StyleBoxFlat)GetThemeStylebox("embedded_border", "Window")).BgColor == UiTheme.Color("bar"), "原生标题栏使用当前主题");
         int previousPort = (int)_mcpPort.Value; bool previousEnabled = _mcpCategory.ButtonPressed;
         var probe = new TcpListener(IPAddress.Loopback, 0); probe.Start(); int port = ((IPEndPoint)probe.LocalEndpoint).Port; probe.Stop(); _mcpPort.Value = port;
         try
         {
-            _mcpCategory.SetPressedNoSignal(false); string prompt = EnableAiLevelRead(false); var connection = McpConnection();
-            Require(_mcpCategory.ButtonPressed && connection.Url.Length > 0 && prompt.Contains("level.get_document") && prompt.Contains("includeObjects") && prompt.Contains("Authorization") && prompt.Contains(JsonSerializer.Serialize(_session.Path, LevelDocument.Options)), "自动启用关卡 MCP 并生成目标读取提示词");
-            using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(10) }; client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", connection.Token); client.DefaultRequestHeaders.Accept.ParseAdd("application/json, text/event-stream");
-            using var response = await client.PostAsync(connection.Url, new StringContent(JsonSerializer.Serialize(new { jsonrpc = "2.0", id = 1, method = "tools/call", @params = new { name = "level.get_document", arguments = new { includeObjects = true } } }), Encoding.UTF8, "application/json"));
+            _mcpCategory.SetPressedNoSignal(false); string prompt = EnableAiLevelRead(false); string url = McpUrl();
+            Require(_mcpCategory.ButtonPressed && url.Length > 0 && prompt.Contains("level.get_document") && prompt.Contains("includeObjects") && prompt.Contains(JsonSerializer.Serialize(_session.Path, LevelDocument.Options)), "自动启用关卡 MCP 并生成目标读取提示词");
+            using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(10) }; client.DefaultRequestHeaders.Accept.ParseAdd("application/json, text/event-stream");
+            using var response = await client.PostAsync(url, new StringContent(JsonSerializer.Serialize(new { jsonrpc = "2.0", id = 1, method = "tools/call", @params = new { name = "level.get_document", arguments = new { includeObjects = true } } }), Encoding.UTF8, "application/json"));
             using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync()); var data = json.RootElement.GetProperty("result").GetProperty("structuredContent");
             Require(data.GetProperty("path").GetString() == _session.Path && data.GetProperty("objects").GetArrayLength() == _session.Document.Objects.Count, "通过提示词中的方法读取到指定关卡的完整对象");
         }
@@ -46,12 +45,12 @@ public partial class MainUI
             }
             AskName("新建游戏设计项目", "我们的世界", _ => { }); var naming = GetChildren().OfType<ConfirmationDialog>().Last(dialog => dialog.Title == "新建游戏设计项目");
             await Capture("弹窗_项目名称"); naming.Hide(); naming.QueueFree();
-            _openDialog.PopupCenteredRatio(.7f); await Capture("弹窗_文件选择"); _openDialog.Hide();
+            if (!_openDialog.UseNativeDialog) { _openDialog.PopupCenteredRatio(.7f); await Capture("弹窗_文件选择"); _openDialog.Hide(); }
             var picker = _fill.GetPicker(); var popup = _fill.GetPopup(); popup.PopupCentered(); await Capture("弹窗_颜色选择");
             picker.ColorMode = ColorPicker.ColorModeType.Hsv; UiLocalization.RefreshColorChannels(picker); await Capture("弹窗_颜色选择HSV"); popup.Hide();
             await CheckListHoverAndMenu("普通窗口");
         }
-        GD.Print("PASS：浅色弹窗标题 / 原生中文颜色与文件选择器 / 一键启动 MCP / 带鉴权的目标关卡完整数据读取");
+        GD.Print("PASS：主题弹窗标题 / 原生中文颜色与文件选择器 / 一键启动 MCP / 目标关卡完整数据读取");
     }
 
     /// <summary>通过实际视口输入检查悬停选中项和右键菜单的点击位置，保存渲染截图。</summary>
@@ -69,7 +68,7 @@ public partial class MainUI
             foreach (string kind in new[] { "Tree", "ItemList" })
             {
                 var text = GetThemeColor("font_hovered_selected_color", kind);
-                if (text.R + text.G + text.B > 2) throw new InvalidOperationException("悬停选中文字未使用高对比度深色：" + kind);
+                if (text != UiTheme.Color("accent")) throw new InvalidOperationException("悬停选中文字未使用当前主题的强调色：" + kind);
             }
             string directory = ProjectSettings.GlobalizePath("res://build/验证");
             using (var screen = GetViewport().GetTexture().GetImage()) screen.SavePng(Path.Combine(directory, "列表悬停_" + mode + ".png"));
