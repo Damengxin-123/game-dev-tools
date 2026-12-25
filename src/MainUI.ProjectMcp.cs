@@ -5,6 +5,7 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Threading.Tasks;
 
 namespace GameDevTools;
 
@@ -20,10 +21,10 @@ public partial class MainUI
 
     /// <summary>收集各功能页待保护的修改，供 AI 查询及切换前检查。</summary>
     private string[] McpUnsavedAreas() => new[] {
-        (_uiDesignStudio.Dirty, "UI 设计"), (_session.Dirty || _canvas.HasDraft, "关卡布局"), (_itemStudio.Dirty, "物品配置"),
-        (_resourceStudio.Dirty, "资源管理"), (_characterStudio.Dirty, "人物设计"), (_backgroundStudio.Dirty, "背景设定"),
-        (_timelineStudio.Dirty, "时间线"), (_behaviorStudio.Dirty, "行为树"), (_interactionStudio.Dirty, "交互树")
-    }.Where(p => p.Item1).Select(p => p.Item2).ToArray();
+        (_uiDesignStudio.Dirty, "UI 设计"), (_session.Dirty || _canvas.HasDraft, "关卡布局"), (_itemStudio.Dirty, "物品配置"), (_interactableStudio.Dirty, "可交互单位"),
+        (_documentsStudio.Dirty, "文档"), (_resourceStudio.Dirty, "资源管理"), (_characterStudio.Dirty, "人物设计"), (_backgroundStudio.Dirty, "背景设定"),
+        (_timelineStudio.Dirty, "时间线"), (_graphStudio.Dirty, "节点图")
+    }.Where(p => p.Item1).Select(p => p.Item2).Concat(_workspaceDocuments.Where(WorkspaceDirty).Select(t => PageTitle(t.Page))).Distinct().ToArray();
 
     /// <summary>对项目、关卡、修订号及未保存状态生成工作空间令牌，防止排队请求切换过期目标。</summary>
     private string McpWorkspaceRevision() => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new {
@@ -47,7 +48,7 @@ public partial class MainUI
     /// <summary>返回当前项目和正式关卡状态，所有路径由服务端确定。</summary>
     private object McpWorkspaceState() => new {
         workspaceRevision = McpWorkspaceRevision(), defaultProjectParent = DefaultMcpProjectParent(),
-        project = _game == null ? null : new { name = _game.Name, path = _game.DirectoryPath, levelsPath = _game.LevelsPath },
+        project = _game == null ? null : new { name = _game.Name, path = _game.DirectoryPath, levelsPath = _game.LevelsPath, documentsPath = _game.DocumentsPath },
         currentLevel = _session.Path == "" ? null : new { path = _session.Path, title = _session.Document.Title, revision = _levelMcp.Revision, dirty = _session.Dirty, objectCount = _session.Document.Objects.Count },
         unsavedAreas = McpUnsavedAreas(), hasDraft = _canvas.HasDraft, interacting = _canvas.IsInteracting,
         levels = _game?.Entries(false).Select(p => new { path = p, relativePath = Path.GetRelativePath(_game.LevelsPath, p), title = Path.GetFileName(p)[..^11] }).ToArray(),
@@ -67,7 +68,7 @@ public partial class MainUI
     /// <summary>保护正在拖动、文件确认及尚未失焦的数值输入，不自动完成绘图草稿。</summary>
     private void CheckMcpFileInteraction()
     {
-        if (_uiDesignStudio.HasModalInteraction || _canvas.HasDraft || _canvas.IsInteracting || Input.IsMouseButtonPressed(MouseButton.Left) || Input.IsMouseButtonPressed(MouseButton.Middle) ||
+        if (_mcpEditorExportBusy || _workspaceBatchClosing || _workspaceTabQueue.CurrentCount == 0 || _workspaceCloseDialog != null || _uiDesignStudio.HasModalInteraction || _canvas.HasDraft || _canvas.IsInteracting || Input.IsMouseButtonPressed(MouseButton.Left) || Input.IsMouseButtonPressed(MouseButton.Middle) ||
             _afterGuard != null || _afterSave != null || GetChildren().OfType<Window>().Any(w => w.Visible && w.Exclusive))
             throw new InvalidOperationException("用户正在绘制、拖动或处理弹窗，请完成当前操作后重试。");
         // 与原生保存的失焦行为保持一致，先提交数字框中的原始文本，再校验文档版本。
@@ -84,7 +85,7 @@ public partial class MainUI
     }
 
     /// <summary>执行生命周期接口，错误直接返回给 AI，不弹出阻塞对话框。</summary>
-    private object ExecuteProjectMcp(string name, JsonElement args)
+    private async Task<object> ExecuteProjectMcp(string name, JsonElement args)
     {
         var tool = JsonSerializer.SerializeToElement(ProjectMcpTools.Catalog(), McpServer.Json).EnumerateArray().First(t => t.GetProperty("name").GetString() == name);
         if (args.ValueKind != JsonValueKind.Object || args.EnumerateObject().Any(p => !tool.GetProperty("inputSchema").GetProperty("properties").TryGetProperty(p.Name, out _)))
@@ -122,13 +123,14 @@ public partial class MainUI
             string folder = Path.Combine(new[] { _game.LevelsPath }.Concat(parts).ToArray());
             McpLevelPath(Path.Combine(folder, title + ".level.json")); Directory.CreateDirectory(folder);
             string path = _game.NewLevelPath(folder, title);
-            LevelDocument.AtomicWrite(path, new LevelDocument { Title = title }.Json()); OpenProject(path, false);
+            LevelDocument.AtomicWrite(path, new LevelDocument { Title = title }.Json());
+            await OpenWorkspaceResourceAsync("layout", new ExplorerEntry { Key = path, ResourceId = path, Title = title }); RefreshLevelTree(true);
         }
         else if (name == "level.open")
         {
             string path = McpLevelPath(McpProjectText(args, "path", true));
             if (!File.Exists(path)) throw new FileNotFoundException("关卡不存在，请从 project.get_workspace 返回的关卡列表选择。", path);
-            if (!SamePath(path, _session.Path)) OpenProject(path, false); else ShowPage("layout");
+            await OpenWorkspaceResourceAsync("layout", new ExplorerEntry { Key = path, ResourceId = path, Title = Path.GetFileName(path)[..^11] }); RefreshLevelTree(true);
         }
         else throw new ArgumentException("未知的项目操作。");
         return McpProjectResult(McpWorkspaceState());

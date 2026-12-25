@@ -16,6 +16,8 @@ public partial class MainUI
         void Require(bool condition, string text) { if (!condition) throw new InvalidOperationException("项目验证失败：" + text); }
         string parent = Path.Combine(Path.GetTempPath(), "GameProject-check-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(parent);
         string first = GameProject.Create(parent, "海滨冒险"), second = GameProject.Create(parent, "空白游戏");
+        // 模拟进程在写入所有者信息前退出，项目应能从空锁恢复。
+        File.WriteAllText(Path.Combine(first, GameProject.Manifest + ".lock"), "");
         OpenGame(first); Require(_game?.DirectoryPath == first, "打开游戏项目");
         Require(ItemStore.Kinds.All(kind => !_itemStudio.Store!.Rows(kind).Any()) && !_game!.Entries(false).Any(), "新项目物品、词条、资源、关卡为空");
         bool locked = false; try { using var duplicate = new GameProject(first); } catch (IOException) { locked = true; } Require(locked, "同一游戏项目独占编辑");
@@ -32,12 +34,18 @@ public partial class MainUI
         OpenGame(first); Require(_itemStudio.Store!.Rows("items").Single()["name"]!.GetValue<string>() == "项目甲材料", "重新打开恢复项目物品"); OpenProject(path);
         Require(_session.Document.Objects.Count == Presets.Demo().Objects.Count, "重新打开恢复关卡对象");
         _session.Document.Title = "未保存关卡"; _canvas.Commit(); RequestOpenGame(second);
-        Require(_unsaved.Visible && _game!.DirectoryPath == first, "切换游戏项目先保护未保存关卡"); _unsaved.Hide(); _unsaved.EmitSignal(ConfirmationDialog.SignalName.Canceled); _canvas.History(false);
-        NewProject(); var naming = GetChildren().OfType<ConfirmationDialog>().Last(dialog => dialog.Title == "新增关卡布局"); naming.GetChildren().OfType<LineEdit>().Single().Text = "空白支线"; naming.EmitSignal(ConfirmationDialog.SignalName.Confirmed);
+        var closeDialog = _workspaceCloseDialog;
+        Require(closeDialog?.Visible == true && _game!.DirectoryPath == first, "切换游戏项目先保护未保存关卡标签");
+        closeDialog!.Hide();
+        closeDialog.EmitSignal(ConfirmationDialog.SignalName.Canceled);
+        Require(_workspaceCloseDialog == null && _game!.DirectoryPath == first && SamePath(_session.Path, path) &&
+            _session.Dirty && _session.Document.Title == "未保存关卡", "取消切换后保留项目、关卡和草稿");
+        _canvas.History(false);
+        NewProject(); var naming = GetChildren().OfType<ConfirmationDialog>().Last(dialog => dialog.Title == "新增关卡布局"); naming.FindChildren("*", "LineEdit", true, false).OfType<LineEdit>().Single().Text = "空白支线"; naming.EmitSignal(ConfirmationDialog.SignalName.Confirmed);
         Require(_session.Document.Title == "空白支线" && _session.Document.Objects.Count == 0 && File.Exists(_session.Path), "项目列表新增空白关卡并保存到项目目录"); OpenProject(path);
         _contextLevel = path; RunLevelAction(LevelAction.Svg); Require(_exportOptions.Visible && _svg, "项目项右键进入 SVG 导出"); _exportOptions.Hide();
         string svg = Path.Combine(parent, "右键导出.svg"); await ExportTo(svg); Require(File.Exists(svg) && File.ReadAllText(svg).Contains("DesktopTool.LevelLayout"), "右键目标导出保留工程元数据");
-        SetSidebarCollapsed(true, false); Require(_navigation.Values.All(button => button.Text == ""), "收起导航只保留单列图标"); SetSidebarCollapsed(false, false);
+        SetExplorerVisible(false); Require(!_explorerPanel.Visible, "资源树可隐藏"); SetExplorerVisible(true);
         await CheckUiImprovements(visual);
         if (visual)
         {
@@ -51,7 +59,7 @@ public partial class MainUI
             Require(Math.Abs(GetViewportRect().Size.Aspect() - ((Vector2)window.Size).Aspect()) < .01, "最大化视口匹配窗口比例，无两侧黑边");
             Require(_workspace.GetGlobalRect().End.X <= GetViewportRect().End.X + 1, "展开面板没有超出窗口");
             using (var image = GetViewport().GetTexture().GetImage()) image.SavePng(Path.Combine(output, "关卡布局_展开.png"));
-            window.Mode = Window.ModeEnum.Windowed; window.Size = new Vector2I(1180, 760); SetSidebarCollapsed(true, false); _levelBrowser.Visible = false;
+            window.Mode = Window.ModeEnum.Windowed; window.Size = new Vector2I(1180, 760); SetExplorerVisible(false); _levelBrowser.Visible = false;
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); _canvas.Fit();
             await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
             Require(_workspace.GetGlobalRect().End.X <= GetViewportRect().End.X + 1, "小窗口折叠布局没有超出窗口");

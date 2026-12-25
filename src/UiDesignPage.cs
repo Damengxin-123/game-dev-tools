@@ -269,7 +269,7 @@ public partial class UiDesignPage : VBoxContainer
         try { if (Session.Document == null) throw new InvalidOperationException("请先打开游戏设计项目。"); Flush(); Session.Save(); Refresh(); Report("已保存 UI 设计和共享预设。"); return true; } catch (Exception error) { Report(error.Message); return false; }
     }
     /// <summary>撤销重做并恢复当前界面和有效选择。</summary>
-    private void History(bool redo) { Canvas.Cancel(); Session.History(redo); Refresh(); }
+    internal void History(bool redo) { Canvas.Cancel(); Session.History(redo); Refresh(); }
     /// <summary>离开页面、切换项目或退出前保护 UI 草稿。</summary>
     public void Guard(Action next)
     {

@@ -1,19 +1,13 @@
 namespace GameDevTools;
 
-/// <summary>将项目资源库登记到统一导航并连接物品图标导入。</summary>
+/// <summary>项目资源承载普通文件与图标集合。</summary>
 public partial class MainUI
 {
-    /// <summary>当前游戏项目的独立资源管理页面。</summary>
+    /// <summary>当前游戏项目的资源管理页面。</summary>
     private ResourcePage _resourceStudio = null!;
-    /// <summary>创建资源页面，图片可显式复制到当前项目物品图标库。</summary>
+    /// <summary>创建资源页面，图标仓库在打开项目时绑定。</summary>
     private void BuildResources()
     {
-        _resourceStudio = new ResourcePage();
-        _resourceStudio.UseAsItemIcon = (path, name) =>
-        {
-            if (_itemStudio.Store == null) return;
-            _itemStudio.Store.ImportImages([path], "通用", name); _itemStudio.Refresh();
-        };
-        Page("resources").AddChild(_resourceStudio);
+        _resourceStudio = new ResourcePage(); Page("resources").AddChild(_resourceStudio);
     }
 }

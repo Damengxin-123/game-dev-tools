@@ -7,7 +7,7 @@ using System.Text;
 namespace GameDevTools;
 
 /// <summary>时间线专用会话，提供项目隔离、历史、Qt 侧车锁及外部冲突保护。</summary>
-public sealed class TimelineSession : IDisposable
+public sealed partial class TimelineSession : IDisposable
 {
     /// <summary>当前时间线草稿。</summary>
     public TimelineDocument? Document { get; private set; }

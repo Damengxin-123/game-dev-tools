@@ -141,7 +141,7 @@ public sealed class LevelDocument
 }
 
 /// <summary>项目锁、历史和文件事务；界面不直接操作工程文件。</summary>
-public sealed class DocumentSession : IDisposable
+public sealed partial class DocumentSession : IDisposable
 {
     /// <summary>替换已验证的编辑副本，保留文件锁、保存点和历史。</summary>
     public void ReplaceForEdit(LevelDocument document) => Document = document;
@@ -152,7 +152,7 @@ public sealed class DocumentSession : IDisposable
     /// <summary>已保存的比较基线。</summary>
     private string _saved = "";
     /// <summary>当前操作历史。</summary>
-    private readonly List<string> _history = new();
+    private List<string> _history = new();
     /// <summary>历史游标。</summary>
     private int _position;
     /// <summary>自动随进程退出释放的操作系统锁。</summary>

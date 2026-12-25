@@ -3,107 +3,145 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 
 namespace GameDevTools;
 
-/// <summary>与游戏引擎无关的设计树节点，标识和配置独立于画布布局。</summary>
+/// <summary>通用节点，名称、颜色和两侧引脚均由用户设置。</summary>
 public sealed class DesignTreeNode
 {
-    /// <summary>跨保存和移动保持不变的节点标识。</summary>
-    public string Id { get; set; } = Guid.NewGuid().ToString("N");
-    /// <summary>由设计工具定义的节点类型。</summary>
-    public string Type { get; set; } = "dialogue";
-    /// <summary>用户填写的中文名称。</summary>
-    public string Title { get; set; } = "新节点";
-    /// <summary>图编辑器中的横向像素位置，不是世界长度。</summary>
-    public double X { get; set; }
-    /// <summary>图编辑器中的纵向像素位置，不是世界长度。</summary>
-    public double Y { get; set; }
-    /// <summary>显示或执行的同级排列序号，较小的值优先。</summary>
-    public int Order { get; set; }
-    /// <summary>稳定子节点引用，实际执行顺序由排列序号和标识确定。</summary>
-    public List<string> Children { get; set; } = new();
-    /// <summary>当前类型的业务参数，保留扩展字段。</summary>
-    public JsonObject Parameters { get; set; } = new();
-    /// <summary>保留未来版本添加的节点字段。</summary>
+    /// <summary>移动或重命名后保持不变的节点标识。</summary>
+    [JsonRequired] public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    /// <summary>节点标题。</summary>
+    [JsonRequired] public string Title { get; set; } = "新节点";
+    /// <summary>画布横向像素位置。</summary>
+    [JsonRequired] public double X { get; set; }
+    /// <summary>画布纵向像素位置。</summary>
+    [JsonRequired] public double Y { get; set; }
+    /// <summary>用户设置的 RGB 颜色，写为 #RRGGBB。</summary>
+    [JsonRequired] public string Color { get; set; } = "#447BD5";
+    /// <summary>从上到下的输入引脚名称，索引对应左侧端口。</summary>
+    [JsonRequired] public List<string> Inputs { get; set; } = ["输入 1"];
+    /// <summary>从上到下的输出引脚名称，索引对应右侧端口。</summary>
+    [JsonRequired] public List<string> Outputs { get; set; } = ["输出 1"];
+    /// <summary>保留导入的旧配置和未识别字段。</summary>
     [JsonExtensionData] public Dictionary<string, JsonElement>? Extensions { get; set; }
 }
 
-/// <summary>本地优先的行为树和交互树文档，不引用任何引擎资产。</summary>
+/// <summary>有向连线，以节点标识和引脚索引定位，重命名任意一端都不影响连接。</summary>
+/// <param name="From">起点节点标识。</param>
+/// <param name="Output">从零开始的输出引脚序号。</param>
+/// <param name="To">终点节点标识。</param>
+/// <param name="Input">从零开始的输入引脚序号。</param>
+public sealed record DesignTreeEdge([property: JsonRequired] string From, [property: JsonRequired] int Output,
+    [property: JsonRequired] string To, [property: JsonRequired] int Input);
+
+/// <summary>通用节点图，保存设计结构与布局，不包含运行时逻辑。</summary>
 public sealed class DesignTreeDocument
 {
-    /// <summary>独立格式标识。</summary>
-    public string Format { get; set; } = "GameDevTools.DesignTree";
-    /// <summary>当前可读取的格式版本。</summary>
-    public int Version { get; set; } = 1;
-    /// <summary>行为树为 behavior，交互树为 interaction。</summary>
-    public string Kind { get; set; } = "behavior";
-    /// <summary>树的持久标识，分类和重命名不改变此值。</summary>
-    public string Id { get; set; } = Guid.NewGuid().ToString("N");
-    /// <summary>树的中文名称。</summary>
-    public string Title { get; set; } = "新行为树";
+    /// <summary>独立文件格式。</summary>
+    [JsonRequired] public string Format { get; set; } = "GameDevTools.NodeGraph";
+    /// <summary>当前格式版本。</summary>
+    [JsonRequired] public int Version { get; set; } = 1;
+    /// <summary>节点图所属功能。</summary>
+    [JsonRequired] public string Kind { get; set; } = "graph";
+    /// <summary>分类和重命名不会改变的图标识。</summary>
+    [JsonRequired] public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    /// <summary>节点图名称。</summary>
+    [JsonRequired] public string Title { get; set; } = "新节点图";
     /// <summary>设计用途和补充说明。</summary>
     public string Description { get; set; } = "";
-    /// <summary>整棵树的共享配置。</summary>
-    public JsonObject Settings { get; set; } = new();
-    /// <summary>节点和连线的唯一真源。</summary>
-    public List<DesignTreeNode> Nodes { get; set; } = new();
-    /// <summary>保留未来适配器添加的扩展信息。</summary>
+    /// <summary>图内全部可编辑节点。</summary>
+    [JsonRequired] public List<DesignTreeNode> Nodes { get; set; } = new();
+    /// <summary>图内全部有向连线。</summary>
+    [JsonRequired] public List<DesignTreeEdge> Edges { get; set; } = new();
+    /// <summary>保留导入的旧配置和未识别字段。</summary>
     [JsonExtensionData] public Dictionary<string, JsonElement>? Extensions { get; set; }
-    /// <summary>使用现有项目的 UTF-8 JSON 约定。</summary>
+
+    /// <summary>生成保存或撤销使用的完整快照。</summary>
     public string Json() => JsonSerializer.Serialize(this, LevelDocument.Options);
-    /// <summary>读取并检查文档结构；允许业务配置未完成的设计草稿。</summary>
+
+    /// <summary>检查结构和连线完整性，允许空图、分支、汇合与环路。</summary>
     public static DesignTreeDocument Parse(string json, string kind)
     {
-        using var parsed = JsonDocument.Parse(json); var root = parsed.RootElement;
-        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("format", out _) || !root.TryGetProperty("version", out _) || !root.TryGetProperty("kind", out _) || !root.TryGetProperty("id", out _) || !root.TryGetProperty("nodes", out _)) throw new InvalidDataException("不是完整的本地设计树文件。");
-        var doc = JsonSerializer.Deserialize<DesignTreeDocument>(json, LevelDocument.Options) ?? throw new InvalidDataException("树文件为空。");
-        if (doc.Format != "GameDevTools.DesignTree" || doc.Version != 1 || doc.Kind != kind || kind is not ("behavior" or "interaction")) throw new InvalidDataException("树文件的格式、版本或功能类型不匹配。");
-        if (string.IsNullOrWhiteSpace(doc.Id) || string.IsNullOrWhiteSpace(doc.Title) || doc.Nodes == null || doc.Settings == null || doc.Nodes.Count > 10000) throw new InvalidDataException("树文件缺少标识、名称或配置，或节点数量超过 10000。");
-        var ids = new HashSet<string>();
-        foreach (var n in doc.Nodes)
-            if (n == null || string.IsNullOrEmpty(n.Id) || !ids.Add(n.Id) || n.Parameters == null || n.Children == null || n.Title == null || !double.IsFinite(n.X) || !double.IsFinite(n.Y) || Math.Abs(n.X) > 10000000 || Math.Abs(n.Y) > 10000000 || !DesignTreeRules.Types(kind).Contains(n.Type)) throw new InvalidDataException("树文件存在无效节点、重复标识、未知类型或非法布局。");
-        foreach (var n in doc.Nodes)
-            if (n.Children.Distinct().Count() != n.Children.Count || n.Children.Any(id => !ids.Contains(id))) throw new InvalidDataException("树文件包含重复或悬空连接。");
+        var doc = JsonSerializer.Deserialize<DesignTreeDocument>(json, LevelDocument.Options) ?? throw new InvalidDataException("节点图内容为空。");
+        if (doc.Kind != kind) throw new InvalidDataException("文件类型与节点图不匹配。");
+        var errors = DesignTreeRules.Validate(doc);
+        if (errors.Count > 0) throw new InvalidDataException(errors[0]);
         return doc;
     }
-    /// <summary>创建只包含固定入口的行为树或可直接浏览的基础交互树。</summary>
+
+    /// <summary>新图只放置一个普通节点，允许用户移除。</summary>
     public static DesignTreeDocument Create(string kind, string title)
     {
-        var doc = new DesignTreeDocument { Kind = kind, Title = title };
-        DesignTreeRules.FillDefaults(doc.Settings, DesignTreeRules.Settings(kind));
-        if (kind == "behavior")
-        {
-            int y = 0; foreach (string type in DesignTreeRules.Entries) { doc.Add(type, 40, y); y += 180; }
-        }
-        else
-        {
-            var start = doc.Add("start", 40, 80); var entrance = doc.Add("entrance", 360, 80); var exit = doc.Add("exit", 680, 80);
-            start.Children.Add(entrance.Id); entrance.Children.Add(exit.Id);
-        }
+        if (kind != "graph") throw new ArgumentException("无效的节点图类型。");
+        var doc = new DesignTreeDocument { Title = title };
+        doc.Add(40, 80);
         return doc;
     }
-    /// <summary>按类型创建节点并填入本工具的默认配置。</summary>
-    public DesignTreeNode Add(string type, double x, double y)
+
+    /// <summary>在指定的画布位置添加普通节点。</summary>
+    public DesignTreeNode Add(double x, double y)
     {
-        if (!DesignTreeRules.Types(Kind).Contains(type)) throw new InvalidOperationException("当前树不支持此节点类型。");
-        if (DesignTreeRules.Fixed(type) && Nodes.Any(n => n.Type == type)) throw new InvalidOperationException("固定入口不能重复创建。");
-        var node = new DesignTreeNode { Type = type, Title = DesignTreeRules.Label(type), X = x, Y = y, Order = Nodes.Count * 10 };
-        DesignTreeRules.FillDefaults(node.Parameters, DesignTreeRules.Fields(type)); Nodes.Add(node); return node;
+        if (Nodes.Count >= DesignTreeRules.MaxNodes) throw new InvalidOperationException("节点数量已达上限。");
+        var node = new DesignTreeNode { X = x, Y = y };
+        Nodes.Add(node);
+        return node;
     }
-    /// <summary>校验后添加连接，不改变已有边或排序。</summary>
-    public void Connect(string parent, string child)
+
+    /// <summary>在两个引脚之间建立连线，同一引脚可承载多条不同的连线。</summary>
+    public void Connect(string from, int output, string to, int input)
     {
-        string reason = DesignTreeRules.ConnectionError(this, parent, child);
+        string reason = DesignTreeRules.ConnectionError(this, from, output, to, input);
         if (reason != "") throw new InvalidOperationException(reason);
-        Nodes.Single(n => n.Id == parent).Children.Add(child);
+        Edges.Add(new DesignTreeEdge(from, output, to, input));
     }
-    /// <summary>删除普通节点并移除引用；固定入口保留。</summary>
+
+    /// <summary>从末尾增减指定侧的引脚，仅移除与删掉的引脚相连的边。</summary>
+    public void ResizePins(string id, bool input, int count)
+    {
+        if (count is < 0 or > DesignTreeRules.MaxPins) throw new ArgumentOutOfRangeException(nameof(count), "引脚数量超出范围。");
+        var node = Nodes.Single(n => n.Id == id);
+        var pins = input ? node.Inputs : node.Outputs;
+        while (pins.Count < count) pins.Add((input ? "输入 " : "输出 ") + (pins.Count + 1));
+        if (pins.Count == count) return;
+        pins.RemoveRange(count, pins.Count - count);
+        Edges.RemoveAll(e => input ? e.To == id && e.Input >= count : e.From == id && e.Output >= count);
+    }
+
+    /// <summary>删除选中节点和相连的全部边。</summary>
     public void Delete(IEnumerable<string> ids)
     {
-        var remove = ids.ToHashSet(); remove.RemoveWhere(id => Nodes.Any(n => n.Id == id && DesignTreeRules.Fixed(n.Type)));
-        Nodes.RemoveAll(n => remove.Contains(n.Id)); foreach (var n in Nodes) n.Children.RemoveAll(remove.Contains);
+        var remove = ids.ToHashSet();
+        Nodes.RemoveAll(n => remove.Contains(n.Id));
+        Edges.RemoveAll(e => remove.Contains(e.From) || remove.Contains(e.To));
+    }
+
+    /// <summary>在当前图中复制选中节点及内部连线。</summary>
+    public List<DesignTreeNode> Duplicate(IEnumerable<string> ids, double dx = 40, double dy = 40) => Paste(this, ids, dx, dy);
+
+    /// <summary>复制选中子图，生成新标识并映射内部连线，支持跨图粘贴。</summary>
+    public List<DesignTreeNode> Paste(DesignTreeDocument source, IEnumerable<string> ids, double dx = 40, double dy = 40)
+    {
+        var selected = ids.ToHashSet();
+        var copies = new List<DesignTreeNode>();
+        var mapping = new Dictionary<string, string>();
+        foreach (var node in source.Nodes.Where(n => selected.Contains(n.Id)))
+        {
+            var copy = new DesignTreeNode
+            {
+                Title = node.Title, X = node.X + dx, Y = node.Y + dy, Color = node.Color,
+                Inputs = new(node.Inputs), Outputs = new(node.Outputs),
+                Extensions = node.Extensions == null ? null : new(node.Extensions)
+            };
+            copies.Add(copy);
+            mapping.Add(node.Id, copy.Id);
+        }
+        if (Nodes.Count + copies.Count > DesignTreeRules.MaxNodes) throw new InvalidOperationException("粘贴后的节点数量超过上限。");
+        var edges = source.Edges.Where(e => mapping.ContainsKey(e.From) && mapping.ContainsKey(e.To))
+            .Select(e => e with { From = mapping[e.From], To = mapping[e.To] }).ToList();
+        Nodes.AddRange(copies);
+        Edges.AddRange(edges);
+        return copies;
     }
 }

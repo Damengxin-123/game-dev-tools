@@ -23,7 +23,9 @@ public partial class DocumentsPage
     {
         // 失败时保留明确的业务步骤。
         void Require(bool condition, string detail) { if (!condition) throw new InvalidOperationException("文档验证失败：" + detail); }
-        string directory = Path.Combine(Path.GetTempPath(), "GameDevDocuments-" + Guid.NewGuid().ToString("N"));
+        string parent = Path.Combine(Path.GetTempPath(), "GameDevDocuments-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(parent);
+        using var project = new GameProject(GameProject.Create(parent, "文档验证项目")); string directory = project.DocumentsPath;
+        var backend = new DocumentBackend(); backend.Open(directory); BindProject(backend, project);
         _busy = true;
         try
         {
@@ -50,6 +52,18 @@ public partial class DocumentsPage
                 await OpenEmbedded(id);
                 await Task.Delay(500);
                 Require(_bodyView!.Editing && _editor.Visible, "主页面正文控件已打开");
+                // 检查原生颜色盘可显示，并验证文字颜色和背景色保留在正文中。
+                var formats = _editor.GetChildren().OfType<HFlowContainer>().Single();
+                foreach (var color in formats.GetChildren().OfType<ColorPickerButton>())
+                {
+                    color.GetPopup().Popup();
+                    Require(color.GetPopup().ForceNative && color.GetPopup().Visible, color.Text + "使用可见原生颜色盘");
+                    color.GetPopup().Hide();
+                }
+                await BodyScript("(()=>{const r=document.createRange();r.selectNodeContents(body.querySelector('h1'));getSelection().removeAllRanges();getSelection().addRange(r);rememberRange();command('foreColor','#123456');command('hiliteColor','#fff2cc')})()");
+                Require(await BodyScript("serialize().includes('rgb(18, 52, 86)') && serialize().includes('rgb(255, 242, 204)')") == "true", "字体颜色和字体背景色写入正文");
+                await BodyScript("command('hiliteColor','transparent')");
+                Require(await BodyScript("!serialize().includes('rgb(255, 242, 204)')") == "true", "清除字体背景色");
                 Require(_outline.ItemCount == 1 && _outline.GetItemText(0) == "海滨新城", "打开文档同步右侧段落导航");
                 Require(_presets.ItemCount == 1 && _presets.GetItemText(0) == "正文", "右侧显示文档样式预设");
                 Require(_outline.GetGlobalRect().Position.X >= _surface.GetGlobalRect().End.X && _presets.GetGlobalRect().Position.Y > _outline.GetGlobalRect().Position.Y, "导航和预设位于正文右侧并上下分区");

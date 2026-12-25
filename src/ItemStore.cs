@@ -9,10 +9,10 @@ using System.Text.RegularExpressions;
 namespace GameDevTools;
 
 /// <summary>兼容 ItemStudio v1 的物品工作区；保留未知字段、源记录和稳定引用。</summary>
-public sealed class ItemStore : IDisposable
+public sealed partial class ItemStore : IDisposable
 {
-    /// <summary>三种可编辑的记录集合。</summary>
-    public static readonly string[] Kinds = ["items", "affixes", "assets"];
+    /// <summary>可编辑的配置记录集合。</summary>
+    public static readonly string[] Kinds = ["items", "affixes", "assets", "interactables"];
     /// <summary>原工具稀有度顺序。</summary>
     public static readonly string[] Rarities = ["普通", "高级", "稀有", "传说", "史诗", "神话", "未设置"];
     /// <summary>属性数值的运算方式。</summary>
@@ -44,7 +44,7 @@ public sealed class ItemStore : IDisposable
         {
             _lock.Write(Encoding.UTF8.GetBytes($"{Environment.ProcessId}\n{System.Diagnostics.Process.GetCurrentProcess().ProcessName}\n{Environment.MachineName}\n")); _lock.Flush(true);
             _disk = File.ReadAllBytes(Path.Combine(DirectoryPath, "配置.json"));
-            Database = JsonNode.Parse(_disk)?.AsObject() ?? throw new InvalidDataException("物品配置为空。"); Validate(Database);
+            Database = JsonNode.Parse(_disk)?.AsObject() ?? throw new InvalidDataException("物品配置为空。"); EnsureCollections(Database); Validate(Database);
         }
         catch { Dispose(); throw; }
     }
@@ -55,7 +55,7 @@ public sealed class ItemStore : IDisposable
         if (File.Exists(path)) throw new IOException("物品配置已存在，不能覆盖。");
         var categories = new JsonObject(); var database = new JsonObject { ["schemaVersion"] = 1, ["revision"] = 0, ["categories"] = categories };
         foreach (string kind in Kinds) { categories[kind] = new JsonArray(Builtins(kind).Select(n => (JsonNode?)JsonValue.Create(n)).ToArray()); database[kind] = new JsonArray(); }
-        Validate(database); LevelDocument.AtomicWrite(path, database.ToJsonString(LevelDocument.Options));
+        EnsureCollections(database); Validate(database); LevelDocument.AtomicWrite(path, database.ToJsonString(LevelDocument.Options));
     }
     /// <summary>读取可选文本，不改变原始 JSON。</summary>
     public static string Text(JsonNode? row, string key, string fallback = "") => row?[key]?.GetValue<string>() ?? fallback;
@@ -72,6 +72,7 @@ public sealed class ItemStore : IDisposable
     {
         "items" => ["物品", "物品.装备", "物品.装备.武器", "物品.装备.副手", "物品.装备.头盔", "物品.装备.胸甲", "物品.装备.护腿", "物品.装备.鞋子", "物品.装备.手套", "物品.装备.腰带", "物品.装备.饰品", "物品.装备.未指定", "物品.消耗品", "物品.材料", "物品.技能", "物品.Buff", "物品.其他"],
         "affixes" => ["词条", "词条.属性加成", "词条.资源恢复"],
+        "interactables" => ["可交互单位"],
         "assets" => ["通用", "物品", "物品.装备", "物品.消耗品", "物品.材料", "物品.技能", "物品.Buff", "物品.其他", "词条"], _ => throw new ArgumentException("未知记录类型。")
     };
     /// <summary>获取必需数组，损坏数据给出中文错误。</summary>
@@ -115,8 +116,9 @@ public sealed class ItemStore : IDisposable
     public static void Validate(JsonObject db)
     {
         Require(db["schemaVersion"]?.GetValue<int>() == 1, "不支持的物品配置版本。"); Number(db, "revision", 0, int.MaxValue - 1, true);
+        ValidateCollections(db);
         var indexes = new Dictionary<string, Dictionary<string, JsonObject>>();
-        foreach (string kind in Kinds)
+        foreach (string kind in Kinds.Where(k => k != "interactables" || db.ContainsKey(k)))
         {
             var paths = Array(db["categories"] ?? throw new InvalidDataException("缺少分类。"), kind).Select(n => n!.GetValue<string>()).ToArray();
             Require(paths.Distinct().Count() == paths.Length, "分类重复。");
@@ -132,10 +134,17 @@ public sealed class ItemStore : IDisposable
             {
                 var row = value as JsonObject ?? throw new InvalidDataException("记录格式无效。");
                 string id = String(row, "id"), name = String(row, "name"), category = String(row, "category");
-                Require(paths.Contains(category), name + " 的分类不存在。"); Require(index.TryAdd(id, row), "记录标识重复。"); Require(names.Add(category + '\n' + name), "同一分类内重名：" + name);
+                Require(paths.Contains(category), name + " 的分类不存在。"); Require(index.TryAdd(id, row), "记录标识重复。"); Require(names.Add((db.ContainsKey("collections") ? Text(row, "collectionId") : category) + '\n' + name), "同一集合或分类内重名：" + name);
                 foreach (string key in new[] { "description", "displayTemplate" }) if (row.ContainsKey(key)) String(row, key, true, 10000);
             }
             indexes[kind] = index;
+        }
+        if (indexes.TryGetValue("interactables", out var units)) foreach (var row in units.Values)
+        {
+            String(row, "function", true, 10000); String(row, "description", true, 10000);
+            Require(row["destructible"] is JsonValue flag && flag.TryGetValue<bool>(out _), "是否可破坏必须为开关值。");
+            string image = String(row, "iconId", true);
+            Require(image == "" || indexes["assets"].ContainsKey(image), "可交互单位引用的效果图不存在。");
         }
         var attributes = Attributes(db).ToDictionary(r => Text(r, "id"));
         foreach (var row in indexes["affixes"].Values)
@@ -206,7 +215,7 @@ public sealed class ItemStore : IDisposable
     {
         string path = Path.Combine(DirectoryPath, "配置.json");
         Require(File.ReadAllBytes(path).SequenceEqual(_disk), "配置已被外部修改，请备份当前草稿并重新打开工作区。");
-        next["revision"] = Revision + 1; Validate(next);
+        EnsureCollections(next); next["revision"] = Revision + 1; Validate(next);
         byte[] bytes = Encoding.UTF8.GetBytes(next.ToJsonString(LevelDocument.Options));
         string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try { using (var stream = new FileStream(temp, FileMode.CreateNew)) { stream.Write(bytes); stream.Flush(true); } File.Replace(temp, path, path + ".bak"); }
@@ -243,6 +252,12 @@ public sealed class ItemStore : IDisposable
             }
             else throw new ArgumentException("未知分类操作。");
         }
+        if (action == "rename")
+            foreach (var collection in Array(next, "collections"))
+            {
+                string category = Text(collection, "category");
+                if (Text(collection, "kind", "items") == kind && Within(category, path)) collection!["category"] = (path.Contains('.') ? path[..(path.LastIndexOf('.') + 1)] : "") + name + category[path.Length..];
+            }
         next["categories"]![kind] = new JsonArray(paths.Select(p => (JsonNode?)JsonValue.Create(p)).ToArray()); Commit(next);
     }
     /// <summary>生成新记录的默认值，标识由工具维护。</summary>
@@ -250,6 +265,7 @@ public sealed class ItemStore : IDisposable
     {
         var row = new JsonObject { ["id"] = Guid.NewGuid().ToString(), ["name"] = "", ["category"] = category, ["description"] = "" };
         if (kind == "items") { row["rarity"] = "普通"; row["valueGold"] = 0; row["stackLimit"] = 99; row["iconId"] = ""; row["allowAffixAdjustment"] = false; row["affixes"] = new JsonArray(); row["recipe"] = new JsonArray(); }
+        else if (kind == "interactables") { row["function"] = ""; row["destructible"] = false; row["iconId"] = ""; }
         else { row["rarity"] = "普通"; row["effectType"] = "AttributeGain"; row["attribute"] = "属性.战斗.攻击力"; row["target"] = "属性值"; row["operation"] = "固定增减"; row["value"] = 0; }
         return row;
     }
@@ -262,11 +278,14 @@ public sealed class ItemStore : IDisposable
             if (File.Exists(p) || Directory.Exists(p)) Require((File.GetAttributes(p) & FileAttributes.ReparsePoint) == 0, "图标路径不能使用重定向链接。");
         return full;
     }
-    /// <summary>导入图片到当前工作区，内容散列去重；整批校验后一次提交索引，单张导入可指定显示名称。</summary>
-    public void ImportImages(IEnumerable<string> paths, string category, string? displayName = null)
+    /// <summary>按集合和图片内容去重，整批提交后按输入顺序返回新建或复用的图标标识。</summary>
+    public IReadOnlyList<string> ImportImages(IEnumerable<string> paths, string category, string? displayName = null, string collectionId = "")
     {
         var inputs = paths.ToArray(); Require(inputs.Length is > 0 and <= 200, "每批导入 1 至 200 张图标。");
         var next = (JsonObject)Database.DeepClone(); var assets = Array(next, "assets");
+        if (collectionId == "") collectionId = DefaultCollection(next, category, "assets");
+        Require(Array(next, "collections").Any(c => Text(c, "id") == collectionId && Text(c, "kind") == "assets"), "请选择有效图标集合。");
+        var ids = new List<string>(inputs.Length);
         foreach (string path in inputs)
         {
             Require(new FileInfo(path).Length <= 20 * 1024 * 1024, "图标不能超过 20 MiB。");
@@ -274,16 +293,24 @@ public sealed class ItemStore : IDisposable
             Require((long)image!.GetWidth() * image.GetHeight() <= 32000000, "图标不能超过 3200 万像素。");
             byte[] bytes = image.SavePngToBuffer(); string hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)).ToLowerInvariant();
             string file = "assets/" + hash + ".png", thumb = "assets/thumbs/" + hash + ".png";
-            if (assets.Any(a => Text(a, "file") == file && Text(a, "category") == category)) continue;
+            var existing = assets.FirstOrDefault(a => Text(a, "file") == file && Text(a, "collectionId") == collectionId);
+            if (existing != null)
+            {
+                ids.Add(Text(existing, "id"));
+                continue;
+            }
             Directory.CreateDirectory(Path.Combine(DirectoryPath, "assets", "thumbs")); WriteAsset(AssetPath(file), bytes);
             int width = image.GetWidth(), height = image.GetHeight(); double scale = Math.Min(1, 160d / Math.Max(width, height));
             image.Resize(Math.Max(1, (int)(width * scale)), Math.Max(1, (int)(height * scale)));
             WriteAsset(AssetPath(thumb), image.SavePngToBuffer());
             string name = inputs.Length == 1 && displayName != null ? GameProject.ValidName(displayName) : Path.GetFileNameWithoutExtension(path), unique = name; int suffix = 2;
-            while (assets.Any(a => Text(a, "category") == category && Text(a, "name") == unique)) unique = name + " " + suffix++;
-            assets.Add(new JsonObject { ["id"] = Guid.NewGuid().ToString(), ["name"] = unique, ["category"] = category, ["file"] = file, ["thumbnail"] = thumb, ["width"] = width, ["height"] = height });
+            while (assets.Any(a => Text(a, "collectionId") == collectionId && Text(a, "name") == unique)) unique = name + " " + suffix++;
+            string id = Guid.NewGuid().ToString();
+            assets.Add(new JsonObject { ["id"] = id, ["name"] = unique, ["category"] = category, ["collectionId"] = collectionId, ["file"] = file, ["thumbnail"] = thumb, ["width"] = width, ["height"] = height });
+            ids.Add(id);
         }
         Commit(next);
+        return ids;
     }
     /// <summary>对内容散列命名的新图片采用同目录原子发布，失败不留下半张图片。</summary>
     private static void WriteAsset(string path, byte[] bytes)

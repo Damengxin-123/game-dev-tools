@@ -53,7 +53,7 @@ public partial class TimelinePage : VBoxContainer
         var add = new HFlowContainer(); browser.AddChild(add);
         add.AddChild(Button("＋时间点", () => CreateAtView("point"))); add.AddChild(Button("＋时间段", () => CreateAtView("period"))); add.AddChild(Button("＋时代", () => CreateAtView("era")));
         _tree = new Tree { HideRoot = true, SizeFlagsVertical = SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(220, 180), AllowRmbSelect = true }; browser.AddChild(_tree);
-        _tree.ItemSelected += () => { if (!_syncing && _tree.GetSelected() is { } item && item.GetMetadata(0).AsString() is { Length: > 0 } id) { Canvas.Flush(); Canvas.Select(id, true); } };
+        _tree.ItemSelected += () => { if (!_syncing && _tree.GetSelected() is { } item && item.GetMetadata(0).AsString() is { Length: > 0 } id && !id.StartsWith("$kind:")) { Canvas.Flush(); Canvas.Select(id, true); } };
         _tree.ItemActivated += () => { string id = _tree.GetSelected()?.GetMetadata(0).AsString() ?? ""; Canvas.Select(id, true); };
         var manage = new HBoxContainer(); browser.AddChild(manage); manage.AddChild(Button("复制条目", Duplicate)); manage.AddChild(Button("删除条目", Delete));
         var guide = Text("点击列表定位卡片\n拖动卡片标题调整排版\n红色手柄调整日期\n时代轴单独分组管理", 12); guide.AutowrapMode = TextServer.AutowrapMode.WordSmart; browser.AddChild(guide);
@@ -156,7 +156,7 @@ public partial class TimelinePage : VBoxContainer
             foreach (var (kind, title) in new[] { ("point", "时间点"), ("period", "时间段"), ("era", "时代轴") })
             {
                 var group = _tree.CreateItem(root); var entries = Session.Document?.Entries.Where(e => e.Kind == kind).OrderBy(e => e.Start).ToArray() ?? Array.Empty<TimelineEntry>();
-                group.SetText(0, title + "（" + entries.Length + "）"); group.SetSelectable(0, false); group.SetMetadata(0, ""); group.Collapsed = collapsed.Contains(title) && !entries.Any(e => e.Id == Canvas.Selected);
+                group.SetText(0, title + "（" + entries.Length + "）"); group.SetSelectable(0, false); group.SetMetadata(0, "$kind:" + kind); group.Collapsed = collapsed.Contains(title) && !entries.Any(e => e.Id == Canvas.Selected);
                 foreach (var e in entries)
                 {
                     string date = Session.Document!.Dates(e), query = _search.Text.Trim(); if (query != "" && !(e.Name + " " + e.Description + " " + date).Contains(query, StringComparison.OrdinalIgnoreCase)) continue;

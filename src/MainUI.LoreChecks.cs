@@ -74,7 +74,7 @@ public partial class MainUI
             page.Select(root.Id); Reject(() => page.MoveSelected(child.Id), "拒绝循环分类"); Reject(page.Delete, "拒绝删除非空分类");
             page.Select(child.Id); page.MoveSelected(""); Require(session.Document.Categories.Single(c => c.Id == child.Id).Parent == "" && session.Document.Entries.Single().Category == child.Id, "移动整个分类保留条目归属");
             var rename = controls.OfType<Button>().Single(b => b.Text == "重命名"); rename.EmitSignal(BaseButton.SignalName.Pressed);
-            var naming = page.GetChildren().OfType<ConfirmationDialog>().Single(d => d.Title == "重命名分类"); naming.GetChildren().OfType<LineEdit>().Single().Text = "海港"; naming.EmitSignal(ConfirmationDialog.SignalName.Confirmed);
+            var naming = page.GetChildren().OfType<ConfirmationDialog>().Single(d => d.Title == "重命名分类"); naming.FindChildren("*", "LineEdit", true, false).OfType<LineEdit>().Single().Text = "海港"; naming.EmitSignal(ConfirmationDialog.SignalName.Confirmed);
             Require(session.Document.Categories.Single(c => c.Id == child.Id).Name == "海港", "分类重命名保留稳定标识");
             var search = controls.OfType<LineEdit>().Single(c => c.Name == "资料搜索");
             if (id == "characters")

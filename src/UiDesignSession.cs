@@ -8,7 +8,7 @@ using System.Text;
 namespace GameDevTools;
 
 /// <summary>UI 资料库会话，提供原子保存、项目隔离、历史及文件冲突保护。</summary>
-public sealed class UiDesignSession : IDisposable
+public sealed partial class UiDesignSession : IDisposable
 {
     /// <summary>当前项目 UI 文档。</summary>
     public UiDesignDocument? Document { get; private set; }

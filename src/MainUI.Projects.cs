@@ -194,7 +194,7 @@ public partial class MainUI
     /// <summary>创建游戏项目管理页面和目录选择器。</summary>
     private void BuildProjects()
     {
-        var page = Page("projects"); page.AddChild(Text("游戏项目管理", 29)); page.AddChild(Text("每个游戏设计项目独立保存物品、词条、图标、项目资源、关卡布局、人物设计、背景设定、行为树、交互树与背景故事时间线。新项目从空白数据开始。", 14, "7d8798"));
+        var page = Page("projects"); page.AddChild(Text("游戏项目管理", 29)); page.AddChild(Text("每个游戏设计项目独立保存物品、词条、图标、项目资源、关卡布局、人物设计、背景设定、节点图与背景故事时间线。新项目从空白数据开始。", 14, "7d8798"));
         var actions = new HBoxContainer(); page.AddChild(actions); actions.AddChild(Button("新建游戏设计项目", () => AskName("新建游戏设计项目", "新游戏项目", name => { _newGameName = name; _gameParent.PopupCenteredRatio(.7f); }), true)); actions.AddChild(Button("打开游戏项目目录", () => _gameOpen.PopupCenteredRatio(.7f)));
         page.AddChild(new HSeparator()); page.AddChild(Text("游戏项目列表", 18)); var scroll = new ScrollContainer { SizeFlagsVertical = SizeFlags.ExpandFill }; page.AddChild(scroll); _recentList = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; scroll.AddChild(_recentList);
         _gameOpen = FilePicker("选择游戏项目目录", FileDialog.FileModeEnum.OpenDir, Array.Empty<string>()); _gameOpen.DirSelected += RequestOpenGame;
@@ -202,7 +202,10 @@ public partial class MainUI
     }
 
     /// <summary>项目切换同时保护物品草稿和关卡修改。</summary>
-    private void GuardGame(Action next) => _uiDesignStudio.Guard(() => _documentsStudio.Guard(() => _resourceStudio.Guard(() => GuardLore(() => _timelineStudio.Guard(() => GuardTrees(() => _itemStudio.Guard(() => Guard(next))))))));
+    private void GuardGame(Action next) => GuardWorkspaceTabs(() => GuardCurrentEditors(next));
+
+    /// <summary>保护未登记到标签的当前编辑内容。</summary>
+    private void GuardCurrentEditors(Action next) => _uiDesignStudio.Guard(() => _documentsStudio.Guard(() => _resourceStudio.Guard(() => GuardLore(() => _timelineStudio.Guard(() => GuardTrees(() => _itemStudio.Guard(() => _interactableStudio.Guard(() => Guard(next)))))))));
 
     /// <summary>返回当前项目时保留编辑，切换其他项目时检查未保存数据。</summary>
     private void RequestOpenGame(string directory)
@@ -211,26 +214,30 @@ public partial class MainUI
     /// <summary>打开项目成功后统一绑定物品数据和关卡根目录；MCP 调用可选择直接传播错误。</summary>
     private void OpenGame(string directory, bool reportErrors = true)
     {
-        GameProject? candidate = null; ItemStore? items = null; UiDesignSession? uiDesign = null; TimelineSession? timeline = null; LoreSession? characters = null, background = null; ResourceStore? resources = null;
+        GameProject? candidate = null; ItemStore? items = null; UiDesignSession? uiDesign = null; TimelineSession? timeline = null; LoreSession? characters = null, background = null; ResourceStore? resources = null; DocumentBackend? documents = null;
         try
         {
             if (_game != null && SamePath(_game.DirectoryPath, Path.GetFullPath(directory))) { ShowPage("layout"); return; }
+            if (_documentsStudio.ProjectSwitchBlocked) throw new InvalidOperationException("文档操作尚未完成，请稍后切换项目。");
             candidate = new GameProject(directory); items = new ItemStore(candidate.ItemsPath);
-            var behaviors = new DesignTreeLibrary(candidate, "behavior"); var interactions = new DesignTreeLibrary(candidate, "interaction");
+            var graphs = new DesignTreeLibrary(candidate, "graph");
             timeline = new TimelineSession(); timeline.Open(candidate); uiDesign = new UiDesignSession(); uiDesign.Open(candidate);
             characters = new LoreSession(); characters.Open(candidate, "characters"); background = new LoreSession(); background.Open(candidate, "background"); resources = new ResourceStore(candidate);
+            documents = new DocumentBackend(); documents.Open(candidate.DocumentsPath);
+            ClearWorkspaceTabs();
+            _documentsStudio.BindProject(documents, candidate); documents = null;
             _uiDesignStudio.Bind(uiDesign, candidate.Name); uiDesign = null;
-            _behaviorStudio.Bind(behaviors); _interactionStudio.Bind(interactions); _timelineStudio.Bind(timeline, candidate.Name); timeline = null;
+            _graphStudio.Bind(graphs); _timelineStudio.Bind(timeline, candidate.Name); timeline = null;
             _characterStudio.Bind(characters, candidate.Name); characters = null; _backgroundStudio.Bind(background, candidate.Name); background = null;
             _resourceStudio.Bind(resources, candidate.Name); resources = null;
-            _session.Reset(new LevelDocument()); _itemStudio.BindStore(items); items = null; _game?.Dispose(); _game = candidate; candidate = null;
+            _session.Reset(new LevelDocument()); _itemStudio.BindStore(items); _interactableStudio.BindStore(items); _resourceStudio.BindIcons(items); items = null; _game?.Dispose(); _game = candidate; candidate = null;
             _gameHeading.Text = _game.Name; _layoutEditor.Visible = false; _levelSearch.Text = ""; _contextLevel = ""; ResetLevelCanvas(); RefreshLevelTree();
             var recent = _preferences.GetValue("games", "recent", Array.Empty<string>()).AsStringArray().Where(p => !SamePath(p, _game.DirectoryPath)).Prepend(_game.DirectoryPath).ToArray();
             if (!_checking) { _preferences.SetValue("games", "recent", recent); _preferences.SetValue("games", "current", _game.DirectoryPath); _preferences.Save("user://settings.cfg"); }
-            ShowPage("layout"); Status("已打开游戏项目“" + _game.Name + "”。在左侧新增或打开关卡。"); RefreshRecent();
+            ShowPage("layout"); Status("已打开游戏项目“" + _game.Name + "”。在左侧新增或打开关卡。"); RefreshRecent(); RefreshExplorer(true);
         }
         catch (Exception e) { if (!reportErrors) throw; Error(e); }
-        finally { uiDesign?.Dispose(); resources?.Dispose(); characters?.Dispose(); background?.Dispose(); timeline?.Dispose(); items?.Dispose(); candidate?.Dispose(); }
+        finally { documents?.Dispose(); uiDesign?.Dispose(); resources?.Dispose(); characters?.Dispose(); background?.Dispose(); timeline?.Dispose(); items?.Dispose(); candidate?.Dispose(); }
     }
 
     /// <summary>显示全部最近游戏项目，不混入单张关卡或旧版数据目录。</summary>

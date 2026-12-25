@@ -14,7 +14,7 @@ namespace GameDevTools;
 public sealed class LevelMcpTools
 {
     /// <summary>公开工具名称，稳定前缀对应功能分类。</summary>
-    public static readonly HashSet<string> Names = new() { "level.get_document", "level.list_objects", "level.get_objects", "level.get_presets", "level.apply", "level.history", "level.view", "level.capture" };
+    public static readonly HashSet<string> Names = new() { "level.configure", "level.get_document", "level.list_objects", "level.get_objects", "level.get_presets", "level.apply", "level.history", "level.view", "level.capture" };
     /// <summary>当前文档会话。</summary>
     private readonly DocumentSession _session;
     /// <summary>当前编辑画布。</summary>
@@ -40,6 +40,7 @@ public sealed class LevelMcpTools
             ["points"] = new { type = "array", minItems = 1, maxItems = 2048, items = new { type = "array", minItems = 2, maxItems = 2, items = new { type = "number" } }, description = "米制 [x,y] 顶点，折线至少2个、多边形至少3个" },
             ["fill"] = P("string", "填充色 #RRGGBB 或 Qt 顺序 #AARRGGBB"), ["stroke"] = P("string", "描边色 #RRGGBB 或 #AARRGGBB"), ["width"] = P("number", "线宽/道路宽度（米）"), ["diameter"] = P("number", "点/标记直径（米）") };
         return new[] {
+            Tool("level.configure", "编辑／关卡标题、网格吸附与图层顺序", "局部更新标题与绘图设置，或按全部对象 ID 重排图层；一次撤销，完成后调用 level.save。", Schema(new() { ["expectedRevision"] = P("string", "最新关卡版本"), ["title"] = P("string", "关卡标题"), ["settings"] = P("object", "get_document 返回的 settings 的局部字段"), ["order"] = new { type = "array", items = P("string", "全部对象 ID，从底到顶") } }, "expectedRevision"), false),
             Tool("level.get_document", "读取／当前关卡", "获取标题、版本、单位、坐标方向、范围、对象总数、未保存和草稿状态，可选完整对象。", Schema(new() { ["includeObjects"] = P("boolean", "是否包含全部对象，默认否") })),
             Tool("level.list_objects", "读取／查找对象", "分页查找名称、预设、类型及包围盒；不返回全部顶点。", Schema(new() { ["query"] = P("string", "名称包含的文本"), ["preset"] = P("string", "预设完全匹配"), ["kind"] = P("string", "几何类型"), ["offset"] = P("integer", "起始位置，默认0"), ["limit"] = P("integer", "每页数量1至200，默认50") })),
             Tool("level.get_objects", "读取／对象详情", "按 ID 获取完整顶点、颜色、尺寸及图层顺序。", Schema(new() { ["ids"] = ids }, "ids")),
@@ -64,6 +65,27 @@ public sealed class LevelMcpTools
     {
         if (args.ValueKind != JsonValueKind.Object) throw new ArgumentException("arguments 必须是对象。");
         var doc = _session.Document;
+        if (name == "level.configure")
+        {
+            CheckWrite(args);
+            if (args.EnumerateObject().Any(p => p.Name is not ("expectedRevision" or "title" or "settings" or "order"))) throw new ArgumentException("未知设置参数。");
+            var candidate = LevelDocument.Parse(doc.Json());
+            if (args.TryGetProperty("title", out var title)) { candidate.Title = title.GetString()!; if (string.IsNullOrWhiteSpace(candidate.Title)) throw new ArgumentException("关卡标题不能为空。"); }
+            if (args.TryGetProperty("settings", out var settings))
+            {
+                var current = JsonSerializer.SerializeToNode(candidate.Settings, LevelDocument.Options)!.AsObject();
+                foreach (var field in settings.EnumerateObject()) { if (!current.ContainsKey(field.Name) || field.Name == "unit" && field.Value.GetString() != "m") throw new ArgumentException("未知绘图设置或非米制单位。"); current[field.Name] = JsonNode.Parse(field.Value.GetRawText()); }
+                candidate.Settings = current.Deserialize<DrawingSettings>(LevelDocument.Options)!;
+            }
+            if (args.TryGetProperty("order", out var order))
+            {
+                var ids = order.EnumerateArray().Select(v => v.GetString()!).ToArray();
+                if (ids.Length != candidate.Objects.Count || ids.Distinct().Count() != ids.Length || ids.Any(id => !candidate.Objects.Any(o => o.Id == id))) throw new ArgumentException("图层顺序必须恰好包含全部对象 ID。");
+                candidate.Objects = ids.Select(id => candidate.Objects.Single(o => o.Id == id)).ToList();
+            }
+            candidate = LevelDocument.Parse(candidate.Json()); _session.ReplaceForEdit(candidate); _canvas.Commit();
+            return Result(new { revision = Revision, dirty = _session.Dirty });
+        }
         if (name == "level.get_document")
             return Result(new { path = _session.Path, title = doc.Title, format = doc.Format, version = doc.Version, revision = Revision, unit = "m", coordinateSystem = "X 向右、Y 向下，顶点为世界坐标；显示两位小数，保存双精度", objectCount = doc.Objects.Count, dirty = _session.Dirty, hasDraft = _canvas.HasDraft, interacting = _canvas.IsInteracting, bounds = doc.Objects.Count == 0 ? null : Box(new LevelObject { Points = doc.Objects.SelectMany(o => o.Points).ToList() }), settings = doc.Settings, objects = args.TryGetProperty("includeObjects", out var inc) && inc.GetBoolean() ? doc.Objects : null });
         if (name == "level.get_presets") return Result(new { unit = "m", presets = Presets.Names.Select(Presets.Make).Select(o => new { o.Preset, o.Kind, o.Fill, o.Stroke, o.Width, o.Diameter }) });

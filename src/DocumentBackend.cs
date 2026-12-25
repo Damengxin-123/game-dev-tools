@@ -36,12 +36,17 @@ internal sealed class DocumentBackend : IDisposable
     /// <summary>获取目录中的分类数组。</summary>
     private JsonArray Categories => _catalog["categories"]!.AsArray();
 
-    /// <summary>打开独立文档库；保留调用签名以兼容页面和验证入口。</summary>
-    internal Task Start(string executable, string directory)
+    /// <summary>兼容异步调用入口，实际库读取在主进程中同步完成。</summary>
+    internal Task Start(string executable, string directory) { Open(directory); return Task.CompletedTask; }
+
+    /// <summary>读取并锁定候选项目文档库，失败时只释放候选资源。</summary>
+    internal void Open(string directory)
     {
         try
         {
-            _root = Path.GetFullPath(directory); Directory.CreateDirectory(_root);
+            _root = Path.GetFullPath(directory);
+            if (Directory.Exists(_root) && (File.GetAttributes(_root) & FileAttributes.ReparsePoint) != 0) throw new IOException("项目文档目录不能是链接。");
+            Directory.CreateDirectory(_root);
             _lockPath = Path.Combine(_root, ".godot-backend.lock");
             _lock = SidecarLock.Acquire(_lockPath, "文档库正在被其他实例使用。");
             byte[] owner = Encoding.UTF8.GetBytes($"{Environment.ProcessId}\nGameDevTools\n{Environment.MachineName}\n"); _lock.Write(owner); _lock.Flush(true);
@@ -57,7 +62,7 @@ internal sealed class DocumentBackend : IDisposable
                 if (!ids.Add(Text(item, "id")) || Text(item, "id").Length == 0 || !directories.Add(folder) || !categoryIds.Contains(Text(item, "categoryId")) || folder.Length == 0 || folder.StartsWith('.') || folder.IndexOfAny(['/','\\',':']) >= 0) throw new IOException("文档索引包含重复或无效条目。");
                 SafePath("note/" + folder + "/document.DaDocH");
             }
-            return Task.CompletedTask;
+            return;
         }
         catch { Dispose(); throw; }
     }
@@ -123,6 +128,13 @@ internal sealed class DocumentBackend : IDisposable
         string legacy = SafePath("note/" + folder + "/index.html"); if (File.Exists(legacy)) File.Delete(legacy);
         return Read(id);
     }
+    /// <summary>读取目录快照，供项目事务在提交绑定前验证候选库。</summary>
+    internal JsonElement Catalog()
+    {
+        if (!Online) throw new IOException("文档库尚未连接。");
+        return JsonSerializer.SerializeToElement(new JsonObject { ["categories"] = Categories.DeepClone(), ["items"] = new JsonArray(Items.Select(x => (JsonNode)Summary(x!)).ToArray()) });
+    }
+
     /// <summary>兼容页面与 MCP 的业务请求，全部在主进程内完成。</summary>
     internal Task<JsonElement> Request(string method, params object[] arguments)
     {

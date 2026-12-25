@@ -66,11 +66,10 @@ public partial class MainUI
             }
             _session.Undo(); Require(_session.Document.Title != "主题切换草稿", "切换后仍可撤销"); _session.Redo(); Require(_session.Document.Json() == document, "切换后仍可重做");
             Require(NormalizeTheme("unknown") == "champagne", "未知主题安全回退");
-            SetSidebarCollapsed(true, false);
-            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-            Require(_sidebar.GetParent<PanelContainer>().Size.X <= 44 && _sidebar.GetThemeConstant("separation") == 0, "折叠导航仅保留图标宽度，按钮紧邻");
-            SetSidebarCollapsed(false, false);
+            SetExplorerVisible(false);
+            Require(!_explorerPanel.Visible, "资源栏可隐藏");
+            SetExplorerVisible(true);
+            Require(_explorerPanel.Visible, "资源栏可从顶部恢复");
             GD.Print("PASS：两套主题 / 实际选择信号 / 配置保存恢复 / 未知配置回退 / 字号保留 / 编辑会话不变 / 已有与动态弹窗 / 导航折叠" + (visual ? " / 实际渲染截图" : ""));
         }
         finally

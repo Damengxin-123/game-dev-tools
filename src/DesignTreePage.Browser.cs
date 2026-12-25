@@ -6,10 +6,10 @@ using System.Linq;
 
 namespace GameDevTools;
 
-/// <summary>项目内多棵设计树及其嵌套分类的本地管理。</summary>
+/// <summary>项目内节点图及其嵌套分类的本地管理。</summary>
 public partial class DesignTreePage
 {
-    /// <summary>分类与树文件列表。</summary>
+    /// <summary>分类与节点图文件列表。</summary>
     private Tree _browser = null!;
     /// <summary>分类搜索词。</summary>
     private LineEdit _search = null!;
@@ -19,22 +19,22 @@ public partial class DesignTreePage
     private PopupMenu _menu = null!;
     /// <summary>右键目标路径。</summary>
     private string _context = "";
-    /// <summary>重建列表时禁止自动打开树。</summary>
+    /// <summary>重建列表时禁止自动打开图。</summary>
     private bool _browsing;
     /// <summary>创建分类栏及右键文件操作。</summary>
     private void BuildBrowser(HBoxContainer body)
     {
         var column = new VBoxContainer(); body.AddChild(column); column.AddChild(Button("列表", () => _browserContent.Visible = !_browserContent.Visible));
         _browserContent = new VBoxContainer { CustomMinimumSize = new Vector2(190, 0), SizeFlagsVertical = SizeFlags.ExpandFill }; column.AddChild(_browserContent);
-        _browserContent.AddChild(Text("项目列表", 17)); _search = new LineEdit { PlaceholderText = "搜索树或分类…" }; _browserContent.AddChild(_search); _search.TextChanged += _ => RefreshBrowser();
-        var actions = new HFlowContainer(); _browserContent.AddChild(actions); actions.AddChild(Button("新建树", NewTree)); actions.AddChild(Button("新分类", () => NewCategory(Category()))); actions.AddChild(Button("刷新", () => RefreshBrowser()));
+        _browserContent.AddChild(Text("项目列表", 17)); _search = new LineEdit { PlaceholderText = "搜索节点图或分类…" }; _browserContent.AddChild(_search); _search.TextChanged += _ => RefreshBrowser();
+        var actions = new HFlowContainer(); _browserContent.AddChild(actions); actions.AddChild(Button("新建节点图", NewTree)); actions.AddChild(Button("新分类", () => NewCategory(Category()))); actions.AddChild(Button("刷新", () => RefreshBrowser()));
         _browser = new Tree { AllowRmbSelect = true, SizeFlagsVertical = SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(185, 180) }; _browserContent.AddChild(_browser);
         _browser.ItemSelected += () => { if (_browsing || Input.IsMouseButtonPressed(MouseButton.Right)) return; string path = SelectedPath(); if (File.Exists(path) && !DesignTreeLibrary.Same(path, Session.Path)) Guard(() => Open(path)); };
         _browser.ItemMouseSelected += (position, button) =>
         {
             if (button != (long)MouseButton.Right || Library == null) return; _context = SelectedPath(); _menu.Clear();
             _menu.AddItem("新建" + Title + "…", 0); _menu.AddItem("新增子分类…", 1);
-            if (_context != "" && !DesignTreeLibrary.Same(_context, Library.Root)) { _menu.AddSeparator(); _menu.AddItem("重命名…", 2); _menu.AddItem("移动到分类…", 3); if (File.Exists(_context)) _menu.AddItem("复制树…", 4); _menu.AddItem("删除…", 5); }
+            if (_context != "" && !DesignTreeLibrary.Same(_context, Library.Root)) { _menu.AddSeparator(); _menu.AddItem("重命名…", 2); _menu.AddItem("移动到分类…", 3); if (File.Exists(_context)) _menu.AddItem("复制节点图…", 4); _menu.AddItem("删除…", 5); }
             var transform = GetViewport().GuiEmbedSubwindows ? _browser.GetGlobalTransformWithCanvas() : _browser.GetScreenTransform(); _menu.ResetSize(); _menu.Popup(new Rect2I((Vector2I)(transform * position), Vector2I.Zero));
         };
         _menu = new PopupMenu(); AddChild(_menu); _menu.IdPressed += id => Try(() => BrowserAction((int)id));
@@ -42,8 +42,8 @@ public partial class DesignTreePage
     }
     /// <summary>读取选中条目的项目内路径。</summary>
     private string SelectedPath() => _browser.GetSelected()?.GetMetadata(0).AsString() ?? "";
-    /// <summary>读取当前分类，选中树文件时使用其父分类。</summary>
-    private string Category() { string path = SelectedPath(); return Directory.Exists(path) ? path : File.Exists(path) ? Path.GetDirectoryName(path)! : Library?.Root ?? ""; }
+    /// <summary>读取当前分类，选中节点图文件时使用其父分类。</summary>
+    private string Category() { string path = Session.Path.Length > 0 ? Session.Path : SelectedPath(); return Directory.Exists(path) ? path : File.Exists(path) ? Path.GetDirectoryName(path)! : Library?.Root ?? ""; }
     /// <summary>重建分类列表并保留选择、展开状态和搜索层次。</summary>
     private void RefreshBrowser(string select = "")
     {
@@ -73,7 +73,7 @@ public partial class DesignTreePage
         catch (Exception e) { Report("项目列表读取失败：" + e.Message, true); }
         finally { _browsing = false; }
     }
-    /// <summary>修改树时只更新现有列表项的未保存标记。</summary>
+    /// <summary>修改节点图时只更新现有列表项的未保存标记。</summary>
     private void UpdateBrowserTitle()
     {
         if (_browser == null || Session.Document == null) return;
@@ -87,11 +87,26 @@ public partial class DesignTreePage
         var dialog = new ConfirmationDialog { Title = title, OkButtonText = "确定", CancelButtonText = "取消", DialogHideOnOk = false }; var input = new LineEdit { Text = initial, CustomMinimumSize = new Vector2(330, 36) }; dialog.AddChild(input); AddChild(dialog);
         dialog.Confirmed += () => Try(() => { string name = GameProject.ValidName(input.Text); action(name); dialog.QueueFree(); }); dialog.Canceled += dialog.QueueFree; dialog.PopupCentered(); input.GrabFocus(); input.SelectAll();
     }
-    /// <summary>当前项目内新建一棵独立的设计树。</summary>
+    /// <summary>当前项目内新建独立节点图。</summary>
     public void NewTree()
     {
         if (Library == null) { Report("请先在项目管理中创建或打开游戏设计项目。", true); return; }
-        string category = Category(); Guard(() => AskName("新建" + Title, "新" + Title, name => { string path = Library.Create(category, name); Open(path); }));
+        NewGraphIn(Category());
+    }
+    /// <summary>只读取用户选定的旧树，在当前分类中生成独立的节点图。</summary>
+    private void ImportLegacy(string category)
+    {
+        if (Library == null) return;
+        var dialog = new FileDialog
+        {
+            Access = FileDialog.AccessEnum.Filesystem, FileMode = FileDialog.FileModeEnum.OpenFile, UseNativeDialog = true,
+            Title = "导入旧树为节点图", CurrentDir = Path.GetDirectoryName(Library.Root)!,
+            Filters = ["*.behavior.json,*.interaction.json ; 旧版行为树和交互树"]
+        };
+        AddChild(dialog);
+        dialog.FileSelected += source => { dialog.QueueFree(); Try(() => OpenCreated(Library.ImportLegacy(category, source))); };
+        dialog.Canceled += dialog.QueueFree;
+        dialog.PopupCenteredRatio(.72f);
     }
     /// <summary>新增嵌套分类，空分类也会显示在树状列表中。</summary>
     private void NewCategory(string parent) { if (Library == null) return; AskName("新增" + Title + "分类", "新分类", name => RefreshBrowser(Library.AddCategory(parent, name))); }
@@ -113,7 +128,7 @@ public partial class DesignTreePage
         else if (action == 4) AskName("复制" + Title, Path.GetFileName(path)[..^Library.Extension.Length] + " 副本", name => { var doc = DesignTreeLibrary.Same(path, Session.Path) ? Session.Document! : DesignTreeDocument.Parse(File.ReadAllText(path), Kind); string target = Library.Copy(Path.GetDirectoryName(path)!, doc, name); RefreshBrowser(target); Report("已复制到：" + target); });
         else if (action == 5)
         {
-            if (folder && Directory.EnumerateFileSystemEntries(path).Any()) throw new IOException("分类不为空，请先移动或删除其中的树。");
+            if (folder && Directory.EnumerateFileSystemEntries(path).Any()) throw new IOException("分类不为空，请先移动或删除其中的图。");
             var dialog = new ConfirmationDialog { Title = "删除" + (folder ? "空分类" : Title), DialogText = "确定删除“" + Path.GetFileName(path) + "”？此操作不可撤销。", OkButtonText = "删除", CancelButtonText = "取消" }; AddChild(dialog);
             dialog.Confirmed += () => { dialog.QueueFree(); Guard(() => Try(() => { if (DesignTreeLibrary.Same(path, Session.Path)) Session.Reset(); Library.Delete(path); _selected = ""; SyncGraph(); RenderInspector(); RefreshBrowser(); RefreshState(); })); }; dialog.Canceled += dialog.QueueFree; dialog.PopupCentered();
         }
@@ -125,15 +140,15 @@ public partial class DesignTreePage
         var dialog = new ConfirmationDialog { Title = "移动到分类", OkButtonText = "移动", CancelButtonText = "取消" }; var choice = new OptionButton { CustomMinimumSize = new Vector2(340, 36) }; foreach (string p in paths) choice.AddItem(DesignTreeLibrary.Same(p, Library.Root) ? "未分类（根目录）" : Path.GetRelativePath(Library.Root, p)); dialog.AddChild(choice); AddChild(dialog);
         dialog.Confirmed += () => { string target = paths[choice.Selected]; dialog.QueueFree(); Guard(() => Try(() => { if (folder) RelocateFolder(source, target, Path.GetFileName(source)); else RelocateFile(source, Path.Combine(target, Path.GetFileName(source)), null); })); }; dialog.Canceled += dialog.QueueFree; dialog.PopupCentered();
     }
-    /// <summary>树文件移动或改名，完成后保留当前会话及稳定节点标识。</summary>
+    /// <summary>节点图文件移动或改名，完成后保留当前会话及稳定节点标识。</summary>
     private void RelocateFile(string source, string target, string? title)
     {
         if (Library == null || !Library.Contains(source) || !Library.Contains(target)) throw new IOException("目标不在当前项目中。");
-        if (!DesignTreeLibrary.Same(source, target) && (File.Exists(target) || Directory.Exists(target))) throw new IOException("目标分类中已有同名树。");
+        if (!DesignTreeLibrary.Same(source, target) && (File.Exists(target) || Directory.Exists(target))) throw new IOException("目标分类中已有同名节点图。");
         bool current = DesignTreeLibrary.Same(source, Session.Path); using var temporary = new DesignTreeSession(); var session = current ? Session : temporary;
         if (!current) session.Open(source, Kind); if (title != null) { session.Document!.Title = title; session.Commit(); } session.Relocate(target); RefreshBrowser(current ? Session.Path : target); RefreshState();
     }
-    /// <summary>移动分类前释放其中当前树的锁，结束后恢复原树或新路径。</summary>
+    /// <summary>移动分类前释放当前图的锁，结束后恢复原图或新路径。</summary>
     private void RelocateFolder(string source, string parent, string name)
     {
         if (Library == null) return; string old = Session.Path; bool reopen = old.StartsWith(source + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase); string target = "";

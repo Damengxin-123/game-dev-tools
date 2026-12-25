@@ -34,7 +34,7 @@ public partial class MainUI
         OpenGame(first); ShowPage("resources"); var page = _resourceStudio; var store = page.Store!;
         Require(store.Document.Entries.Count == 0 && store.Document.Categories.Count == 0, "新项目资源库为空");
         string folder = store.SaveCategory("", "美术", ""), child = store.SaveCategory("", "界面图标", folder); page.Refresh();
-        var controls = Descendants(page).ToArray(); var tree = controls.OfType<Tree>().Single(); var list = controls.OfType<ItemList>().Single();
+        var controls = Descendants(page).ToArray(); var tree = controls.OfType<Tree>().Single(c => c.Name == "资源分类树"); var list = controls.OfType<ItemList>().Single(c => c.Name == "资源缩略图");
         // 选择真实分类树，验证导入落在该分类中。
         var categoryItem = tree.GetRoot()!.GetFirstChild()!.GetFirstChild()!; categoryItem.Select(0); tree.EmitSignal(Tree.SignalName.ItemSelected);
         page.ImportFiles([png, svg, note]); Require(store.Document.Entries.Count == 3 && store.Document.Entries.All(e => e.Category == child), "批量导入到选中的子分类");
@@ -48,7 +48,9 @@ public partial class MainUI
         Require(page.Dirty && page.Save() && !page.Dirty && store.Document.Entries.Single(e => e.Id == picture.Id).Description.Contains('\n'), "未失焦资料和多行说明原子保存");
         var search = controls.OfType<LineEdit>().Single(c => c.Name == "资源搜索"); search.Text = "出海"; search.EmitSignal(LineEdit.SignalName.TextChanged, search.Text); Require(list.ItemCount == 1, "说明全文搜索"); search.Text = ""; search.EmitSignal(LineEdit.SignalName.TextChanged, "");
         var types = controls.OfType<OptionButton>().Single(c => c.ItemCount == 3 && c.GetItemText(0) == "全部资源类型"); types.Select(1); types.EmitSignal(OptionButton.SignalName.ItemSelected, 1L); Require(list.ItemCount == 2, "图片类型筛选"); types.Select(2); types.EmitSignal(OptionButton.SignalName.ItemSelected, 2L); Require(list.ItemCount == 1, "其他文件筛选"); types.Select(0); types.EmitSignal(OptionButton.SignalName.ItemSelected, 0L);
-        controls.OfType<Button>().Single(b => b.Text == "用作物品图标").EmitSignal(BaseButton.SignalName.Pressed);
+        string iconCollection = _itemStudio.Store!.CreateCollection("资源图标", "通用", "assets");
+        controls.OfType<Button>().Single(b => b.Text == "添加到图标集合").EmitSignal(BaseButton.SignalName.Pressed);
+        var chooseIcon = page.GetChildren().OfType<ConfirmationDialog>().Single(d => d.Visible && d.Title == "添加到图标集合"); chooseIcon.EmitSignal(ConfirmationDialog.SignalName.Confirmed);
         var icon = _itemStudio.Store!.Rows("assets").Single(); Require(ItemStore.Text(icon, "name") == "海滨界面背景", "物品图标沿用资源显示名称"); var item = ItemStore.NewRecord("items", "物品.材料"); item["name"] = "航海图"; item["iconId"] = ItemStore.Text(icon, "id"); _itemStudio.Store.Save("items", item);
         page.SetDeleted(true); Require(store.Document.Entries.Single(e => e.Id == picture.Id).Deleted && File.Exists(store.Resolve(picture.File)) && _itemStudio.Store.Find("items", ItemStore.Text(item, "id")) != null, "回收站保留原件且不破坏已发布的物品图标");
         var trash = tree.GetRoot()!.GetChildren().Last(); trash.Select(0); tree.EmitSignal(Tree.SignalName.ItemSelected); Require(list.ItemCount == 1, "回收站单独浏览"); page.SetDeleted(false); Require(!store.Document.Entries.Single(e => e.Id == picture.Id).Deleted, "恢复回收站资源");

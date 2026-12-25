@@ -7,7 +7,7 @@ using System.Text.Json.Nodes;
 
 namespace GameDevTools;
 
-/// <summary>物品配置独立页面，使用原生分类树、列表、表单及资源选择器。</summary>
+/// <summary>集合成员编辑页面，使用原生列表、信息表单及引用选择器。</summary>
 public partial class ItemStudioPage : VBoxContainer
 {
     /// <summary>打开的物品工作区，其他功能通过该实例访问同一份数据。</summary>
@@ -18,6 +18,8 @@ public partial class ItemStudioPage : VBoxContainer
     public bool Dirty { get; private set; }
     /// <summary>当前功能与筛选分类。</summary>
     private string _kind = "items", _category = "", _selected = "";
+    /// <summary>当前物品集合的稳定标识。</summary>
+    private string _collection = "";
     /// <summary>分类树。</summary>
     private Tree _tree = null!;
     /// <summary>记录列表。</summary>
@@ -38,44 +40,44 @@ public partial class ItemStudioPage : VBoxContainer
     private bool _refreshing;
     /// <summary>项目内的图标导入对话框。</summary>
     private FileDialog _images = null!;
-    /// <summary>当前类型按钮。</summary>
-    private readonly Dictionary<string, Button> _tabs = new();
+    /// <summary>当前集合的成员操作按钮。</summary>
+    private Button _addMember = null!, _copyMember = null!, _deleteMember = null!;
+    /// <summary>页面标题随集合类型变化。</summary>
+    private Label _pageTitle = null!;
 
     /// <summary>创建页面，等待主窗口绑定当前游戏项目的数据。</summary>
     public override void _Ready()
     {
         SizeFlagsHorizontal = SizeFlags.ExpandFill; SizeFlagsVertical = SizeFlags.ExpandFill;
-        var header = new HBoxContainer(); AddChild(header); header.AddChild(Label("物品配置", 27)); header.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
-        header.AddChild(Button("在文件夹中查看", () => { if (Store != null) OS.ShellOpen(Store.DirectoryPath); }));
+        var header = new HBoxContainer(); AddChild(header); _pageTitle = Label("集合编辑", 27); header.AddChild(_pageTitle); header.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
         _directory = Label("", 12); _directory.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis; AddChild(_directory);
-        var bar = new HBoxContainer(); AddChild(bar);
-        foreach (var (kind, title) in new[] { ("items", "物品配置"), ("affixes", "词条配置"), ("assets", "物品图标") })
-        { var button = Button(title, () => Guard(() => { _kind = kind; _category = ""; _selected = ""; _draft = null; Refresh(); })); button.ToggleMode = true; _tabs[kind] = button; bar.AddChild(button); }
-        bar.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill }); bar.AddChild(Button("导入图标", () => _images.PopupCenteredRatio(.7f)));
         var body = new HSplitContainer { SizeFlagsVertical = SizeFlags.ExpandFill, SplitOffsets = [0] }; AddChild(body);
         var browse = new VBoxContainer { CustomMinimumSize = new Vector2(330, 0), SizeFlagsHorizontal = SizeFlags.Fill }; body.AddChild(browse);
         _search = new LineEdit { PlaceholderText = "搜索名称或分类…" }; browse.AddChild(_search); _search.TextChanged += _ => RefreshList();
-        var split = new VSplitContainer { SizeFlagsVertical = SizeFlags.ExpandFill, SplitOffsets = [220] }; browse.AddChild(split);
+        var split = new VBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill }; browse.AddChild(split);
         var categories = new VBoxContainer { CustomMinimumSize = new Vector2(0, 130) }; split.AddChild(categories);
         _tree = new ItemCategoryTree { HideRoot = true, SizeFlagsVertical = SizeFlags.ExpandFill, CanMove = (id, path) => Store?.Find(_kind, id) != null && (_kind != "items" || path is not ("物品" or "物品.装备")), MoveRecord = MoveRecord }; categories.AddChild(_tree);
         _tree.ItemSelected += () => { if (!_refreshing) { _category = _tree.GetSelected()?.GetMetadata(0).AsString() ?? ""; RefreshList(); } };
         var actions = new HBoxContainer(); categories.AddChild(actions); actions.AddChild(Button("子分类 +", () => CategoryDialog("add"))); actions.AddChild(Button("改名", () => CategoryDialog("rename"))); actions.AddChild(Button("删除分类", () => CategoryDialog("delete")));
+        var recordActions = new HBoxContainer(); split.AddChild(recordActions); _addMember = Button("增加物品", NewRecord); _copyMember = Button("复制物品", Duplicate); _deleteMember = Button("删除物品", DeleteRecord); recordActions.AddChild(_addMember); recordActions.AddChild(_copyMember); recordActions.AddChild(_deleteMember);
         _list = new ItemRecordList { ResolveId = index => index < _ids.Count ? _ids[index] : "", SizeFlagsVertical = SizeFlags.ExpandFill, FixedIconSize = new Vector2I(36, 36), CustomMinimumSize = new Vector2(0, 150), TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis }; split.AddChild(_list);
         _list.ItemSelected += index => { if (!_refreshing && index >= 0 && index < _ids.Count) { string id = _ids[(int)index]; Guard(() => SelectRecord(id)); RestoreSelection(); } };
-        var recordActions = new HBoxContainer(); browse.AddChild(recordActions); recordActions.AddChild(Button("新建", NewRecord)); recordActions.AddChild(Button("复制", Duplicate)); recordActions.AddChild(Button("删除", DeleteRecord));
         var editor = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(430, 0) }; body.AddChild(editor);
         var tools = new HBoxContainer(); editor.AddChild(tools); _heading = Label("选择一条配置", 20); _heading.SizeFlagsHorizontal = SizeFlags.ExpandFill; _heading.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis; tools.AddChild(_heading);
         tools.AddChild(Button("放弃修改", () => Guard(() => SelectRecord(_selected)))); tools.AddChild(Button("保存配置", () => Save()));
         var scroll = new ScrollContainer { SizeFlagsVertical = SizeFlags.ExpandFill, HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled }; editor.AddChild(scroll);
         _form = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; _form.AddThemeConstantOverride("separation", 9); scroll.AddChild(_form);
         _status = Label("", 12); _status.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis; AddChild(_status);
-        _images = new FileDialog { Title = "导入物品图标", FileMode = FileDialog.FileModeEnum.OpenFiles, Access = FileDialog.AccessEnum.Filesystem, Filters = ["*.png,*.jpg,*.jpeg,*.webp,*.bmp ; 图标图片"], UseNativeDialog = true }; _images.Title = "导入物品图标"; AddChild(_images);
-        _images.FilesSelected += paths => { if (Store == null) return; PickCategory("assets", "选择图标导入分类", _kind == "assets" && _category != "" ? _category : "通用", category => Try(() => { Store.ImportImages(paths, category); Refresh(); })); };
-        string root = OS.HasFeature("editor") ? ProjectSettings.GlobalizePath("res://") : Path.GetDirectoryName(OS.GetExecutablePath())!;
-        string data = Path.Combine(root, "数据", "物品配置");
-        if (!OS.HasFeature("editor") && !Directory.Exists(data)) data = Path.Combine(root, "..", "数据", "物品配置");
-        var args = OS.GetCmdlineUserArgs(); int arg = System.Array.IndexOf(args, "--item-data"); if (arg >= 0 && arg + 1 < args.Length) data = args[arg + 1];
-        if (args.Contains("--items-test") || args.Contains("--mcp-test")) OpenDirectory(data);
+        _images = new FileDialog { Title = "增加集合图标", FileMode = FileDialog.FileModeEnum.OpenFiles, Access = FileDialog.AccessEnum.Filesystem, Filters = ["*.png,*.jpg,*.jpeg,*.webp,*.bmp ; 图标图片"], UseNativeDialog = true }; _images.Title = "增加集合图标"; AddChild(_images);
+        _images.FilesSelected += paths => ImportCollectionImages(paths);
+        if (SharedStore) { _kind = InteractableOnly ? "interactables" : "assets"; Refresh(); RenderForm(); return; }
+        var args = OS.GetCmdlineUserArgs();
+        // 文档和可交互单位专项验证自行创建项目，只有物品与通用 MCP 验证需要预载记录。
+        if (args.Contains("--items-test") || (args.Contains("--mcp-test") && !args.Contains("--documents-test") && !args.Contains("--interactables-test")))
+        {
+            int arg = System.Array.IndexOf(args, "--item-data");
+            OpenDirectory(arg >= 0 && arg + 1 < args.Length ? args[arg + 1] : ItemStudioChecks.CreateSampleDirectory());
+        }
         else { _directory.Text = "请在项目管理中创建或打开游戏设计项目。"; RenderForm(); }
     }
     /// <summary>构造统一中文文本。</summary>
@@ -104,16 +106,23 @@ public partial class ItemStudioPage : VBoxContainer
     /// <summary>将页面绑定到当前游戏项目的物品库，释放前一个项目的资源。</summary>
     public void BindStore(ItemStore store)
     {
-        Store?.Dispose(); Store = store;
+        if (!SharedStore) Store?.Dispose(); Store = store;
         foreach (var texture in _textures.Values) texture.Dispose(); _textures.Clear();
-        _draft = null; _selected = ""; _category = ""; _kind = "items"; _search.Text = ""; Dirty = false;
+        _draft = null; _selected = ""; _category = ""; _collection = ""; _kind = InteractableOnly ? "interactables" : SharedStore ? "assets" : "items"; _search.Text = ""; Dirty = false;
         _directory.Text = Store.DirectoryPath; _directory.TooltipText = Store.DirectoryPath;
         _tree.Clear(); _list.Clear(); Refresh(); RenderForm();
     }
     /// <summary>刷新分类与列表，保留尚未保存的草稿。</summary>
     public void Refresh()
     {
-        foreach (var (kind, button) in _tabs) button.ButtonPressed = kind == _kind;
+        string title = KindTitle(_kind); _pageTitle.Text = title + "集合";
+        _addMember.Text = "增加" + title; _copyMember.Text = "复制" + title; _deleteMember.Text = "删除" + title;
+        _addMember.Disabled = Store?.FindCollection(_collection) == null; _copyMember.Visible = _kind != "assets";
+        _copyMember.Disabled = _draft == null; _deleteMember.Disabled = _selected.Length == 0;
+        _tree.GetParent<Control>().Visible = false;
+        _search.GetParent<Control>().Visible = true;
+        _search.PlaceholderText = "搜索集合中的" + title + "…";
+        _directory.Text = title + "集合：" + (ItemStore.Text(Store?.FindCollection(_collection), "name") is { Length: > 0 } collectionName ? collectionName : "请从资源树打开或新建集合");
         if (Store == null) return;
         _refreshing = true; _tree.Clear(); var root = _tree.CreateItem(); var all = _tree.CreateItem(root); all.SetText(0, "全部分类"); all.SetMetadata(0, "");
         var nodes = new Dictionary<string, TreeItem>();
@@ -123,13 +132,13 @@ public partial class ItemStudioPage : VBoxContainer
             node.Collapsed = dot >= 0 && !ItemStore.Within(_category, path); if (_category == path) node.Select(0);
         }
         if (_category == "") all.Select(0); _refreshing = false; RefreshList(); RenderForm();
-        Report($"{Store.Rows("items").Count()} 个物品 · {Store.Rows("affixes").Count()} 个词条 · {Store.Rows("assets").Count()} 个图标 · 修订 {Store.Revision}");
+        Report($"{Store.CollectionItems(_collection).Count()} 个{title} · 修订 {Store.Revision}");
     }
-    /// <summary>只刷新搜索结果，不触碰当前编辑草稿。</summary>
+    /// <summary>按添加顺序刷新搜索结果，不触碰当前编辑草稿。</summary>
     private void RefreshList()
     {
         if (Store == null) return; _refreshing = true; _list.Clear(); _ids.Clear();
-        foreach (var row in Store.Rows(_kind).Where(r => (_category == "" || ItemStore.Within(ItemStore.Text(r, "category"), _category)) && (ItemStore.Text(r, "name") + ItemStore.Text(r, "category")).Contains(_search.Text, StringComparison.OrdinalIgnoreCase)).OrderBy(r => ItemStore.Text(r, "name"), StringComparer.CurrentCulture))
+        foreach (var row in Store.Rows(_kind).Where(r => (ItemStore.Text(r, "collectionId") == _collection) && (ItemStore.Text(r, "name") + ItemStore.Text(r, "category")).Contains(_search.Text, StringComparison.OrdinalIgnoreCase)))
         {
             string id = ItemStore.Text(row, "id"); _ids.Add(id); _list.AddItem(ItemStore.Text(row, "name"), Icon(_kind == "assets" ? id : ItemStore.Text(row, "iconId"))); _list.SetItemTooltip(_ids.Count - 1, ItemStore.Text(row, "category"));
         }
@@ -147,7 +156,7 @@ public partial class ItemStudioPage : VBoxContainer
     /// <summary>选中记录并创建独立编辑副本。</summary>
     public void SelectRecord(string id)
     {
-        _selected = id; _draft = Store?.Find(_kind, id)?.DeepClone() as JsonObject; Dirty = false; RenderForm(); RestoreSelection(); _list.EnsureCurrentIsVisible();
+        _selected = id; _draft = Store?.Find(_kind, id)?.DeepClone() as JsonObject; if (_draft != null) _collection = ItemStore.Text(_draft, "collectionId"); Dirty = false; RenderForm(); RestoreSelection(); _copyMember.Disabled = _draft == null; _deleteMember.Disabled = _selected.Length == 0; _list.EnsureCurrentIsVisible();
     }
     /// <summary>标记当前草稿改动。</summary>
     private void Changed() { Dirty = true; _heading.Text = (ItemStore.Text(_draft, "name") is { Length: > 0 } name ? name : "新配置") + " *"; }
@@ -178,8 +187,9 @@ public partial class ItemStudioPage : VBoxContainer
     private void RenderForm()
     {
         Clear(_form); _heading.Text = _draft == null ? "选择一条配置" : (ItemStore.Text(_draft, "name") is { Length: > 0 } n ? n : "新配置") + (Dirty ? " *" : "");
-        if (_draft == null || Store == null) { _form.AddChild(Label("选择左侧记录，或点击“新建”开始配置。")); return; }
+        if (_draft == null || Store == null) { _form.AddChild(Label(_collection.Length == 0 ? "请从资源树打开集合，或右键创建集合。" : "选择左侧成员，或点击“增加" + KindTitle(_kind) + "”开始配置。")); return; }
         TextField(_draft, "name", "名称");
+        if (_kind == "interactables") { RenderInteractable(); return; }
         var category = Button(ItemStore.Text(_draft, "category"), () => PickCategory(_kind, "选择所属分类", ItemStore.Text(_draft, "category"), path => { _draft["category"] = path; if (_kind == "items" && !ItemStore.Within(path, "物品.装备")) _draft["allowAffixAdjustment"] = false; Changed(); RenderForm(); })); category.ClipText = true; Field("所属分类", category);
         if (_kind != "assets") Field("稀有度", Choice(_draft, "rarity", ItemStore.Rarities));
         if (_kind == "items") RenderItem(); else if (_kind == "affixes") RenderAffix(); else RenderAsset();
@@ -255,26 +265,32 @@ public partial class ItemStudioPage : VBoxContainer
             else TextField(parameter, "value", title);
         }
     }
-    /// <summary>创建可搜索、可按分类筛选的原生记录选择器。</summary>
+    /// <summary>按集合选择引用；图标默认展示优先集合，可随时切换全部。</summary>
     private void PickRecord(string kind, string title, Action<string> selected, bool filterIcons = false)
     {
         if (Store == null) return;
         var dialog = new ConfirmationDialog { Title = title, OkButtonText = "使用选中项", CancelButtonText = "取消" }; AddChild(dialog);
-        var box = new VBoxContainer { CustomMinimumSize = new Vector2(550, 430) }; dialog.AddChild(box); var search = new LineEdit { PlaceholderText = "搜索名称或分类" }; box.AddChild(search);
-        var compatible = new CheckBox { Text = "仅显示当前物品分类及通用图标", ButtonPressed = filterIcons, Visible = filterIcons }; box.AddChild(compatible);
+        var box = new VBoxContainer { CustomMinimumSize = new Vector2(570, 440) }; dialog.AddChild(box);
+        var search = new LineEdit { PlaceholderText = "搜索名称" }; box.AddChild(search);
+        var collections = new[] { "" }.Concat(Store.CollectionsOf(kind).Select(c => ItemStore.Text(c, "id"))).ToArray();
+        var choice = new OptionButton(); choice.AddItem("全部" + KindTitle(kind));
+        foreach (string id in collections.Skip(1)) choice.AddItem(ItemStore.Text(Store.FindCollection(id), "name"));
+        choice.Select(kind == "assets" ? Math.Max(0, System.Array.IndexOf(collections, PreferredIconCollection)) : 0); box.AddChild(choice);
+        var hint = Label("", 12); box.AddChild(hint);
         var list = new ItemList { SizeFlagsVertical = SizeFlags.ExpandFill, FixedIconSize = new Vector2I(48, 48) }; box.AddChild(list); var ids = new List<string>();
-        // 筛选候选记录时仅更新列表，绝不覆盖当前草稿。
+        // 更新候选列表，不改动尚未确认的配置。
         void Fill()
         {
-            list.Clear(); ids.Clear();
-            foreach (var row in Store.Rows(kind).Where(r => (ItemStore.Text(r, "name") + ItemStore.Text(r, "category")).Contains(search.Text, StringComparison.OrdinalIgnoreCase)))
+            list.Clear(); ids.Clear(); string collection = collections[choice.Selected];
+            foreach (var row in Store.Rows(kind).Where(r => (collection == "" || ItemStore.Text(r, "collectionId") == collection) && ItemStore.Text(r, "name").Contains(search.Text, StringComparison.OrdinalIgnoreCase)))
             {
-                string category = ItemStore.Text(row, "category"); if (compatible.ButtonPressed && !ItemStore.Within(category, "通用") && !ItemStore.Within(ItemStore.Text(_draft, "category"), category)) continue;
-                string id = ItemStore.Text(row, "id"); ids.Add(id); list.AddItem(ItemStore.Text(row, "name") + "  ·  " + category, Icon(kind == "assets" ? id : ItemStore.Text(row, "iconId")));
+                string id = ItemStore.Text(row, "id"); ids.Add(id);
+                list.AddItem(ItemStore.Text(row, "name") + "  ·  " + ItemStore.Text(Store.FindCollection(ItemStore.Text(row, "collectionId")), "name"), Icon(kind == "assets" ? id : ItemStore.Text(row, "iconId")));
             }
+            hint.Text = ids.Count == 0 ? "当前集合没有匹配项，可切换到全部或其他集合。" : "共 " + ids.Count + " 项";
             dialog.GetOkButton().Disabled = true;
         }
-        search.TextChanged += _ => Fill(); compatible.Toggled += _ => Fill(); list.ItemSelected += _ => dialog.GetOkButton().Disabled = false;
+        search.TextChanged += _ => Fill(); choice.ItemSelected += _ => Fill(); list.ItemSelected += _ => dialog.GetOkButton().Disabled = false;
         dialog.Confirmed += () => { var indexes = list.GetSelectedItems(); if (indexes.Length > 0) selected(ids[indexes[0]]); dialog.QueueFree(); }; dialog.Canceled += dialog.QueueFree; Fill(); dialog.PopupCentered(); search.GrabFocus();
     }
     /// <summary>创建带搜索的分类选择器。</summary>
@@ -289,20 +305,20 @@ public partial class ItemStudioPage : VBoxContainer
     /// <summary>创建新物品或词条；资源通过导入生成。</summary>
     public void NewRecord()
     {
-        if (Store == null) return; if (_kind == "assets") { _images.PopupCenteredRatio(.7f); return; }
-        Guard(() => { string category = _category; if (category == "" || (_kind == "items" && category is "物品" or "物品.装备")) category = _kind == "items" ? "物品.其他" : "词条.属性加成"; _draft = ItemStore.NewRecord(_kind, category); _selected = ""; Changed(); RenderForm(); RestoreSelection(); });
+        if (Store == null) return; if (Store.FindCollection(_collection) == null) { Report("请先从资源树打开集合。"); return; } if (_kind == "assets") { _images.PopupCenteredRatio(.7f); return; }
+        Guard(() => { string category = ItemStore.Text(Store.FindCollection(_collection), "category"); if (category == "" || (_kind == "items" && category is "物品" or "物品.装备")) category = _kind == "items" ? "物品.其他" : "词条.属性加成"; _draft = ItemStore.NewRecord(_kind, category); _draft["collectionId"] = _collection; _selected = ""; Changed(); RenderForm(); RestoreSelection(); });
     }
     /// <summary>复制完整记录，分配新标识并保留业务参数。</summary>
     private void Duplicate()
     {
         if (_draft == null || Store == null) return; if (_kind == "assets") { Report("图标资源请使用导入功能。"); return; }
-        Guard(() => { if (_draft == null) return; _draft = (JsonObject)_draft.DeepClone(); _draft["id"] = Guid.NewGuid().ToString(); string name = ItemStore.Text(_draft, "name") + " 副本", candidate = name; int suffix = 2; while (Store.Rows(_kind).Any(r => ItemStore.Text(r, "name") == candidate && ItemStore.Text(r, "category") == ItemStore.Text(_draft, "category"))) candidate = name + " " + suffix++; _draft["name"] = candidate; _selected = ""; Changed(); RenderForm(); RestoreSelection(); });
+        Guard(() => { if (_draft == null) return; _draft = (JsonObject)_draft.DeepClone(); _draft["id"] = Guid.NewGuid().ToString(); string name = ItemStore.Text(_draft, "name") + " 副本", candidate = name; int suffix = 2; while (Store.Rows(_kind).Any(r => ItemStore.Text(r, "name") == candidate && ItemStore.Text(r, "collectionId") == ItemStore.Text(_draft, "collectionId"))) candidate = name + " " + suffix++; _draft["name"] = candidate; _selected = ""; Changed(); RenderForm(); RestoreSelection(); });
     }
     /// <summary>保存整个草稿；校验失败时保持编辑内容。</summary>
     public bool Save()
     {
         if (Store == null || _draft == null) return !Dirty;
-        try { Store.Save(_kind, _draft); _selected = ItemStore.Text(_draft, "id"); Dirty = false; Refresh(); Report("已保存配置 · 修订 " + Store.Revision); return true; } catch (Exception e) { Report(e.Message, true); return false; }
+        try { Store.Save(_kind, _draft); _selected = ItemStore.Text(_draft, "id"); _draft = Store.Find(_kind, _selected)?.DeepClone() as JsonObject; Dirty = false; Refresh(); Report("已保存配置 · 修订 " + Store.Revision); return true; } catch (Exception e) { Report(e.Message, true); return false; }
     }
     /// <summary>在离开或替换草稿前提供保存、放弃和取消。</summary>
     public void Guard(Action next)
@@ -331,7 +347,7 @@ public partial class ItemStudioPage : VBoxContainer
         });
     }
     /// <summary>服务写入后同步无草稿的选中记录。</summary>
-    public void ReloadSavedSelection() { if (!Dirty) _draft = Store?.Find(_kind, _selected)?.DeepClone() as JsonObject; Refresh(); }
+    public void ReloadSavedSelection() { if (!Dirty) _draft = Store?.Find(_kind, _selected)?.DeepClone() as JsonObject; Refresh(); ExternalSaved?.Invoke(); }
     /// <summary>拖动记录到分类后立即保存；移动其他记录时保留当前草稿。</summary>
     private void MoveRecord(string id, string category)
     {
@@ -340,5 +356,5 @@ public partial class ItemStudioPage : VBoxContainer
         if (id == _selected) Guard(Move); else Move();
     }
     /// <summary>释放数据锁与图标缓存。</summary>
-    public override void _ExitTree() { Store?.Dispose(); foreach (var texture in _textures.Values) texture.Dispose(); _textures.Clear(); }
+    public override void _ExitTree() { if (!SharedStore) Store?.Dispose(); foreach (var texture in _textures.Values) texture.Dispose(); _textures.Clear(); }
 }

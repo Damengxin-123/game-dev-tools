@@ -6,8 +6,8 @@ using System.Text;
 
 namespace GameDevTools;
 
-/// <summary>树文件的独占会话、撤销历史和原子保存；保存失败保留草稿。</summary>
-public sealed class DesignTreeSession : IDisposable
+/// <summary>节点图的独占会话、撤销历史和原子保存，保存失败时保留草稿。</summary>
+public sealed partial class DesignTreeSession : IDisposable
 {
     /// <summary>当前编辑文档。</summary>
     public DesignTreeDocument? Document { get; private set; }
@@ -24,7 +24,7 @@ public sealed class DesignTreeSession : IDisposable
     /// <summary>用于检测外部修改的磁盘基线。</summary>
     private byte[] _disk = Array.Empty<byte>();
     /// <summary>最近一百次操作的文档快照。</summary>
-    private readonly List<string> _history = new();
+    private List<string> _history = new();
     /// <summary>当前历史位置。</summary>
     private int _cursor;
     /// <summary>当前实例创建的侧车锁。</summary>
@@ -33,7 +33,7 @@ public sealed class DesignTreeSession : IDisposable
     private static FileStream Acquire(string path)
     {
         FileStream handle;
-        handle = SidecarLock.Acquire(path + ".lock", "设计树仍被其他进程占用，或锁信息无法确认。");
+        handle = SidecarLock.Acquire(path + ".lock", "节点图仍被其他进程占用，或锁信息无法确认。");
         try { handle.Write(Encoding.UTF8.GetBytes($"{Environment.ProcessId}\n{System.Diagnostics.Process.GetCurrentProcess().ProcessName}\n{Environment.MachineName}\n")); handle.Flush(true); return handle; }
         catch { handle.Dispose(); File.Delete(path + ".lock"); throw; }
     }
@@ -63,7 +63,7 @@ public sealed class DesignTreeSession : IDisposable
     public void Save()
     {
         if (Document == null || Path == "") return;
-        if (!File.Exists(Path) || !File.ReadAllBytes(Path).SequenceEqual(_disk)) throw new IOException("树文件已被外部修改或移除，未覆盖磁盘；当前草稿仍保留，请先备份草稿或另存副本。");
+        if (!File.Exists(Path) || !File.ReadAllBytes(Path).SequenceEqual(_disk)) throw new IOException("节点图文件已被外部修改或移除，未覆盖磁盘。当前草稿仍保留，请先备份草稿或另存副本。");
         string json = Document.Json(); DesignTreeDocument.Parse(json, Document.Kind);
         LevelDocument.AtomicWrite(Path, json); _disk = File.ReadAllBytes(Path); _saved = json;
     }
@@ -73,7 +73,7 @@ public sealed class DesignTreeSession : IDisposable
         if (Document == null) return; byte[] disk = File.ReadAllBytes(Path); var doc = DesignTreeDocument.Parse(Encoding.UTF8.GetString(disk).TrimStart('\uFEFF'), Document.Kind);
         Document = doc; _disk = disk; _saved = doc.Json(); _history.Clear(); _history.Add(_saved); _cursor = 0;
     }
-    /// <summary>重命名或移动已保存的树，目标存在时拒绝覆盖，保留节点标识。</summary>
+    /// <summary>重命名或移动已保存的节点图，目标存在时拒绝覆盖，保留节点标识。</summary>
     public void Relocate(string target)
     {
         if (Document == null) return; Save(); target = System.IO.Path.GetFullPath(target);
@@ -84,7 +84,7 @@ public sealed class DesignTreeSession : IDisposable
         catch { handle.Dispose(); File.Delete(target + ".lock"); throw; }
         string previous = Path; _lock?.Dispose(); _lock = handle; Path = target; File.Delete(previous + ".lock");
     }
-    /// <summary>释放当前树的锁和编辑历史。</summary>
+    /// <summary>释放当前节点图的锁和编辑历史。</summary>
     public void Reset()
     {
         if (_lock != null) { _lock.Dispose(); _lock = null; try { File.Delete(Path + ".lock"); } catch (IOException) { } }

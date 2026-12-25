@@ -8,7 +8,7 @@ using System.Text;
 namespace GameDevTools;
 
 /// <summary>设定资料专用会话，提供项目隔离、历史、Qt 侧车锁及外部冲突保护。</summary>
-public sealed class LoreSession : IDisposable
+public sealed partial class LoreSession : IDisposable
 {
     /// <summary>当前资料功能标识。</summary>
     public string Kind { get; private set; } = "characters";

@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "节点图 v1",
+  "description": "通用流程图的文件结构。节点标识唯一性、引脚引用和连线有效性由 DesignTreeRules 校验。",
+  "type": "object",
+  "required": ["format", "version", "kind", "id", "title", "nodes", "edges"],
+  "properties": {
+    "format": {"const": "GameDevTools.NodeGraph", "description": "节点图文件格式"},
+    "version": {"const": 1, "description": "文件版本"},
+    "kind": {"const": "graph", "description": "功能标识"},
+    "id": {"type": "string", "minLength": 1, "description": "文档标识"},
+    "title": {"type": "string", "minLength": 1, "description": "节点图名称"},
+    "description": {"type": "string", "description": "节点图说明"},
+    "nodes": {"type": "array", "maxItems": 10000, "items": {"$ref": "#/$defs/node"}, "description": "画布中的节点"},
+    "edges": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/edge"}, "description": "有向连线"}
+  },
+  "$defs": {
+    "pins": {
+      "type": "array",
+      "maxItems": 64,
+      "items": {"type": "string"},
+      "description": "从上到下排列的引脚名称。数组长度决定引脚数量。"
+    },
+    "node": {
+      "type": "object",
+      "description": "可自由改名和配置引脚的节点",
+      "required": ["id", "title", "x", "y", "color", "inputs", "outputs"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1, "description": "文档内唯一的节点标识"},
+        "title": {"type": "string", "description": "节点名称"},
+        "x": {"type": "number", "minimum": -10000000, "maximum": 10000000, "description": "画布横坐标，以像素计"},
+        "y": {"type": "number", "minimum": -10000000, "maximum": 10000000, "description": "画布纵坐标，以像素计"},
+        "color": {"type": "string", "pattern": "^#[0-9a-fA-F]{6}$", "description": "节点颜色 #RRGGBB"},
+        "inputs": {"$ref": "#/$defs/pins", "description": "输入引脚"},
+        "outputs": {"$ref": "#/$defs/pins", "description": "输出引脚"}
+      }
+    },
+    "edge": {
+      "type": "object",
+      "description": "指定源节点的输出引脚与目标节点的输入引脚",
+      "required": ["from", "output", "to", "input"],
+      "properties": {
+        "from": {"type": "string", "minLength": 1, "description": "源节点标识"},
+        "output": {"type": "integer", "minimum": 0, "maximum": 63, "description": "源节点输出引脚下标"},
+        "to": {"type": "string", "minLength": 1, "description": "目标节点标识"},
+        "input": {"type": "integer", "minimum": 0, "maximum": 63, "description": "目标节点输入引脚下标"}
+      }
+    }
+  }
+}
