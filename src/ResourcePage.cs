@@ -15,7 +15,7 @@ public partial class ResourcePage : VBoxContainer
     /// <summary>将资源图片送入物品图标库的业务接口。</summary>
     public Action<string, string>? UseAsItemIcon { get; set; }
     /// <summary>尚未保存的资源名称、分类、标签或说明。</summary>
-    public bool Dirty => _selected != "" && _baseline != "" && DraftJson() != _baseline;
+    public bool Dirty => IconsVisible ? IconEditor.Dirty : _selected != "" && _baseline != "" && DraftJson() != _baseline;
     /// <summary>当前项目名。</summary>
     private string _project = "";
     /// <summary>分类筛选标识，特殊值表示回收站。</summary>
@@ -108,7 +108,7 @@ public partial class ResourcePage : VBoxContainer
         var actions = new HFlowContainer(); form.AddChild(actions);
         actions.AddChild(Button("打开原文件", OpenFile)); actions.AddChild(Button("复制路径", () => { if (Entry() is { } e) { DisplayServer.ClipboardSet(Store!.Resolve(e.File)); Report("已复制项目内资源的绝对路径。"); } }));
         actions.AddChild(Button("导出原文件…", () => { if (Entry() is { } e) { _export.CurrentFile = e.OriginalName; _export.PopupCenteredRatio(.72f); } }));
-        _itemIcon = Button("用作物品图标", () => Guard(() => { if (Entry() is { } e) { UseAsItemIcon?.Invoke(Store!.Resolve(e.File), e.Name); Report("已复制到当前项目的物品图标库，可在物品配置中选择。"); } })); form.AddChild(_itemIcon);
+        _itemIcon = Button("添加到图标集合", () => Guard(() => { if (Entry() is { } e) { UseAsItemIcon?.Invoke(Store!.Resolve(e.File), e.Name); } })); form.AddChild(_itemIcon);
         _trash = Button("移入回收站", () => Guard(() => SetDeleted(true))); form.AddChild(_trash); _restore = Button("从回收站恢复", () => Guard(() => SetDeleted(false))); form.AddChild(_restore);
         _name.TextChanged += _ => RefreshState(); _tags.TextChanged += _ => RefreshState(); _description.TextChanged += RefreshState; _category.ItemSelected += _ => RefreshState();
         _status = Text("请先在项目管理中创建或打开游戏设计项目。", 12); _status.AutowrapMode = TextServer.AutowrapMode.WordSmart; AddChild(_status);
@@ -119,7 +119,7 @@ public partial class ResourcePage : VBoxContainer
         _unsaved.Confirmed += () => { if (Save()) { _unsaved.Hide(); ContinueGuard(); } };
         _unsaved.CustomAction += _ => { _unsaved.Hide(); RefreshDetails(); ContinueGuard(); }; _unsaved.Canceled += () => { _afterGuard = null; RestoreSelection(); };
         using var icon = new Image(); icon.LoadSvgFromString("<svg xmlns='http://www.w3.org/2000/svg' width='96' height='96'><path d='M25 10h30l18 18v58H25z' fill='#edf3ff' stroke='#6b91ce' stroke-width='3'/><path d='M55 10v20h18M35 48h28M35 60h28M35 72h18' fill='none' stroke='#6b91ce' stroke-width='3'/></svg>"); _fileIcon = ImageTexture.CreateFromImage(icon);
-        GetWindow().FilesDropped += OnFilesDropped; Refresh();
+        BuildIconEditor(); GetWindow().FilesDropped += OnFilesDropped; Refresh();
     }
     /// <summary>创建统一中文标签。</summary>
     private static Label Text(string text, int size = 14) { var label = new Label { Text = text }; label.AddThemeFontSizeOverride("font_size", size); return label; }
@@ -141,7 +141,7 @@ public partial class ResourcePage : VBoxContainer
     private string DraftJson() => JsonSerializer.Serialize(new[] { _name.Text, DraftCategory(), _tags.Text, _description.Text });
     /// <summary>绑定已成功打开的资源库，释放旧项目的锁和纹理。</summary>
     public void Bind(ResourceStore store, string project)
-    { Store?.Dispose(); ClearTextures(); Store = store; _project = project; _selected = ""; _baseline = ""; _filter = ""; _search.Text = ""; _type.Select(0); Refresh(); Report("资源库已打开。选择分类后可批量导入图像、图标或其他文件。"); }
+    { ShowIconEditor(false); Store?.Dispose(); ClearTextures(); Store = store; _project = project; _selected = ""; _baseline = ""; _filter = ""; _search.Text = ""; _type.Select(0); Refresh(); Report("资源库已打开。选择分类后可批量导入图像、图标或其他文件。"); }
     /// <summary>清理项目切换或外部刷新时的纹理缓存。</summary>
     private void ClearTextures()
     { _list.Clear(); _preview.Texture = null; _previewTexture?.Dispose(); _previewTexture = null; foreach (var texture in _thumbnails.Values) texture.Dispose(); _thumbnails.Clear(); }
@@ -204,7 +204,7 @@ public partial class ResourcePage : VBoxContainer
     /// <summary>取消切换资源时恢复列表中的旧选择。</summary>
     private void RestoreSelection() { _list.DeselectAll(); int index = _ids.IndexOf(_selected); if (index >= 0) _list.Select(index); }
     /// <summary>选择资源并载入独立的可编辑资料。</summary>
-    public void Select(string id) { _selected = id; RefreshDetails(); RestoreSelection(); }
+    public void Select(string id) { if (id.StartsWith("icons:")) { ShowIconEditor(true); IconEditor.OpenCollection(id[6..]); return; } ShowIconEditor(false); _selected = id; RefreshDetails(); RestoreSelection(); }
     /// <summary>载入资料和选中大图，不重建分类及缩略图列表。</summary>
     private void RefreshDetails()
     {
@@ -243,6 +243,7 @@ public partial class ResourcePage : VBoxContainer
     /// <summary>原子保存名称、分类、标签和说明，失败保留输入。</summary>
     public bool Save()
     {
+        if (IconsVisible) return IconEditor.Save();
         if (Store == null || Entry() == null) return false;
         try { Store.SaveMetadata(_selected, _name.Text, DraftCategory(), _tags.Text, _description.Text); _name.Text = Entry()!.Name; _baseline = DraftJson(); RefreshTree(); RefreshList(); RefreshState(); Report("资源资料已保存。"); return true; }
         catch (Exception error) { Report(error.Message); return false; }
@@ -250,11 +251,12 @@ public partial class ResourcePage : VBoxContainer
     /// <summary>批量导入成功后显示最后一项，保留源文件。</summary>
     public void ImportFiles(string[] paths)
     {
+        if (IconsVisible) { IconEditor.ImportCollectionImages(paths); return; }
         if (Store == null) { Report("请先打开游戏设计项目。"); return; }
         var ids = Store.Import(paths, FolderTarget()); _selected = ids.LastOrDefault() ?? ""; if (_filter == "$trash") _filter = ""; _search.Text = ""; _type.Select(0); Refresh(); Report("已完成 " + paths.Length + " 个文件的导入，同一分类中的相同内容已去重。");
     }
     /// <summary>进入文件导入选择，先保护当前资料。</summary>
-    private void BeginImport() { if (Store == null) { Report("请先打开游戏设计项目。"); return; } Guard(() => _import.PopupCenteredRatio(.75f)); }
+    private void BeginImport() { if (IconsVisible) { IconEditor.NewRecord(); return; } if (Store == null) { Report("请先打开游戏设计项目。"); return; } Guard(() => _import.PopupCenteredRatio(.75f)); }
     /// <summary>当前页面接收系统拖入文件，其他页面不导入资源。</summary>
     private void OnFilesDropped(string[] paths) { if (IsVisibleInTree()) Try(() => Guard(() => ImportFiles(paths))); }
     /// <summary>切换回收站状态，原始文件继续保留。</summary>
@@ -289,7 +291,7 @@ public partial class ResourcePage : VBoxContainer
         });
     }
     /// <summary>切换资源、页面、项目和退出前保护资料草稿。</summary>
-    public void Guard(Action next) { if (!Dirty) { next(); return; } _afterGuard = next; _unsaved.PopupCentered(new Vector2I(500, 180)); }
+    public void Guard(Action next) { if (IconsVisible) { IconEditor.Guard(next); return; } if (!Dirty) { next(); return; } _afterGuard = next; _unsaved.PopupCentered(new Vector2I(500, 180)); }
     /// <summary>保护完成后执行后续动作，并捕获文件操作错误。</summary>
     private void ContinueGuard() { var next = _afterGuard; _afterGuard = null; if (next != null) Try(next); }
     /// <summary>在本页面处理保存与导入快捷键，保留文本框自身撤销。</summary>

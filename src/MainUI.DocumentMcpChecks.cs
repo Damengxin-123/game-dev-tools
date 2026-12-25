@@ -20,7 +20,9 @@ public partial class MainUI
     {
         // 失败保留具体业务步骤。
         void Require(bool valid, string detail) { if (!valid) throw new InvalidOperationException("文档 MCP 验证失败：" + detail); }
-        await _documentsStudio.ConnectLibrary(Path.Combine(Path.GetTempPath(), "DocumentMcp-" + Guid.NewGuid().ToString("N")));
+        string parent = Path.Combine(Path.GetTempPath(), "DocumentMcp-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(parent);
+        string projectA = GameProject.Create(parent, "文档项目甲"), projectB = GameProject.Create(parent, "文档项目乙");
+        Directory.Delete(Path.Combine(projectB, "文档")); // 模拟已有项目尚未建立文档目录。
         var probe = new TcpListener(IPAddress.Loopback, 0); probe.Start(); int port = ((IPEndPoint)probe.LocalEndpoint).Port; probe.Stop();
         _mcpDocuments.SetPressedNoSignal(true); StartMcp(port, false);
         using var client = new HttpClient(); client.DefaultRequestHeaders.Accept.ParseAdd("application/json, text/event-stream");
@@ -41,7 +43,12 @@ public partial class MainUI
         {
             var tools = await Rpc("tools/list", new { }); Require(tools.GetProperty("result").GetProperty("tools").EnumerateArray().Count(x => x.GetProperty("name").GetString()!.StartsWith("documents.")) == 7, "分类目录");
             var help = await Call("help.query", new { query = "documents.save_document" }); Require(help.GetProperty("matches").GetArrayLength() == 1, "精确说明查询");
-            var library = await Call("documents.get_library", new { }); string revision = library.GetProperty("revision").GetString()!;
+            await Call("documents.get_library", new { }, false);
+            Require(!_documentsStudio.HasProject, "未打开项目时拒绝文档访问");
+            OpenGame(projectA, false);
+            var library = await Call("documents.get_library", new { });
+            Require(library.GetProperty("path").GetString() == _game!.DocumentsPath && library.GetProperty("projectPath").GetString() == projectA, "文档库绑定当前项目目录");
+            string revision = library.GetProperty("revision").GetString()!;
             var category = await Call("documents.edit_category", new { action = "add", name = "策划", expectedRevision = revision }); string categoryId = category.GetProperty("id").GetString()!; revision = category.GetProperty("revision").GetString()!;
             var saved = await Call("documents.save_document", new { document = new { title = "港口文档", html = "<h1>海滨新城</h1><p>正文与表格</p><table><tr><td>港口</td></tr></table>", categoryId, styles = new[] { new { name = "正文" } } }, expectedRevision = revision });
             string id = saved.GetProperty("id").GetString()!, old = revision; revision = saved.GetProperty("revision").GetString()!;
@@ -60,11 +67,12 @@ public partial class MainUI
             var moved = await Call("documents.move_document", new { id, categoryId = "default", expectedRevision = revision }); revision = moved.GetProperty("revision").GetString()!;
             var deleted = await Call("documents.delete_document", new { id, expectedRevision = revision }); revision = deleted.GetProperty("revision").GetString()!;
             await Call("documents.edit_category", new { action = "delete", id = categoryId, expectedRevision = revision });
+            await CheckDocumentProjectIsolation(projectA, projectB, (name, args, success) => Call(name, args, success));
             _mcp!.DocumentsEnabled = false;
             var disabled = await Rpc("tools/list", new { }); Require(!disabled.GetProperty("result").GetProperty("tools").EnumerateArray().Any(x => x.GetProperty("name").GetString()!.StartsWith("documents.")), "关闭分类后隐藏目录");
             var denied = await Rpc("tools/call", new { name = "documents.get_library", arguments = new { } }); Require(denied.TryGetProperty("error", out _), "关闭分类拒绝调用");
             help = await Call("help.query", new { query = "documents" }); Require(!help.GetProperty("matches")[0].GetProperty("enabled").GetBoolean(), "关闭后帮助仍可查询");
-            GD.Print("PASS 文档 MCP：HTTP 直连链路 / 工具与帮助发现 / 无项目读写 / 分类 / 分页 / 局部更新与页面同步 / 旧版本和非法输入拒绝 / 删除 / 分类开关");
+            GD.Print("PASS 文档 MCP：HTTP 直连链路 / 工具与帮助发现 / 项目绑定与隔离 / 分类 / 分页 / 局部更新与页面同步 / 旧版本和非法输入拒绝 / 删除 / 分类开关");
         }
         finally { StopMcp(); }
     }

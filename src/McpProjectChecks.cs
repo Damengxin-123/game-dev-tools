@@ -36,7 +36,27 @@ public static class McpProjectChecks
             try { using var unexpected = SidecarLock.Acquire(path, "锁被占用"); } catch (IOException) { rejected = true; }
             Check(rejected && File.ReadAllText(path) == metadata, "无法确认失效的锁保持原样");
         }
-        Reject($"{Environment.ProcessId}\n当前进程\n{Environment.MachineName}\n");
+        using var current = System.Diagnostics.Process.GetCurrentProcess();
+        string live = $"{Environment.ProcessId}\n{current.ProcessName}\n{Environment.MachineName}\n";
+        Reject(live);
+        Reject($"{Environment.ProcessId}\n{current.ProcessName.ToUpperInvariant()}.EXE\n{Environment.MachineName}\n");
+        // 模拟断电后编号被不同程序复用，并确认仍持有文件句柄时不会误回收。
+        string reused = $"{Environment.ProcessId}\n断电前的其他编辑器\n{Environment.MachineName}\n";
+        File.WriteAllText(path, reused);
+        using (var active = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.Read))
+        {
+            bool rejected = false;
+            try { using var unexpected = SidecarLock.Acquire(path, "锁被占用"); } catch (IOException) { rejected = true; }
+            Check(rejected, "编号及名称不匹配也必须保护活动句柄");
+        }
+        Check(File.ReadAllText(path) == reused, "拒绝回收活动锁时保留文件原文");
+        using (var recovered = SidecarLock.Acquire(path, "锁被占用"))
+            Check(recovered.Length == 0, "回收被其他程序复用编号的旧锁");
+        // 同名程序也可能取得旧编号；进程启动前的锁文件不属于当前进程。
+        File.WriteAllText(path, live);
+        File.SetLastWriteTimeUtc(path, current.StartTime.ToUniversalTime().AddMinutes(-1));
+        using (var recovered = SidecarLock.Acquire(path, "锁被占用"))
+            Check(recovered.Length == 0, "回收重启后同名程序复用编号的旧锁");
         Reject("2147483647\n旧进程\n其他电脑\n");
         Reject("无法识别的锁格式");
         string stale = $"2147483647\n已结束进程\n{Environment.MachineName}\n";
@@ -48,8 +68,8 @@ public static class McpProjectChecks
             Check(rejected, "活动文件句柄阻止回收，即使锁中的 PID 已退出");
         }
         Check(File.ReadAllText(path) == stale, "活动句柄保护失败时不改写原锁");
-        using var recovered = SidecarLock.Acquire(path, "锁被占用");
-        Check(recovered.Length == 0 && File.Exists(path), "仅回收确认已退出且无活动句柄的本机锁");
+        using var exitedOwnerLock = SidecarLock.Acquire(path, "锁被占用");
+        Check(exitedOwnerLock.Length == 0 && File.Exists(path), "仅回收确认已退出且无活动句柄的本机锁");
     }
 
     /// <summary>验证空项目创建、批量绘图、保存保护、锁、版本、目录边界和重新打开。</summary>
@@ -62,6 +82,7 @@ public static class McpProjectChecks
         await Call(client, url, "project.create", new { name = "错误目录", parent = "相对目录", expectedWorkspaceRevision = initial }, false);
         workspace = await Call(client, url, "project.create", new { name = "构想项目", parent, expectedWorkspaceRevision = initial });
         string project = workspace.GetProperty("project").GetProperty("path").GetString()!;
+        await EditorMcpChecks.Run(client, url, parent);
         Check(File.Exists(Path.Combine(project, GameProject.Manifest)) && workspace.GetProperty("levels").GetArrayLength() == 0, "无需预先打开关卡即可创建空项目");
         await Call(client, url, "project.create", new { name = "构想项目", parent, expectedWorkspaceRevision = workspace.GetProperty("workspaceRevision").GetString() }, false);
         await Call(client, url, "level.create", new { title = "过期请求", expectedWorkspaceRevision = initial }, false);

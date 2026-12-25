@@ -56,9 +56,13 @@ public partial class MainUI
     /// <summary>通过实际视口输入检查悬停选中项和右键菜单的点击位置，保存渲染截图。</summary>
     private async Task CheckListHoverAndMenu(string mode)
     {
-        var selected = _levelTree.GetSelected() ?? throw new InvalidOperationException("关卡列表没有选中项。");
-        var itemRect = _levelTree.GetItemAreaRect(selected); var local = new Vector2(itemRect.Position.X + 48, itemRect.GetCenter().Y);
-        Vector2 position = _levelTree.GetGlobalTransformWithCanvas() * local;
+        RefreshExplorer(true); CollapseExplorer(false);
+        _explorerSelection = _explorerEntries.FirstOrDefault(pair => pair.Value.Page == "layout" && pair.Value.Entry.Key.EndsWith("/" + _session.Path)).Key ?? "";
+        _explorer.DeselectAll(); RefreshExplorer(true);
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        var selected = _explorer.GetSelected() ?? _explorer.GetRoot()!.GetFirstChild();
+        var itemRect = _explorer.GetItemAreaRect(selected); var local = new Vector2(itemRect.Position.X + 48, itemRect.GetCenter().Y);
+        Vector2 position = _explorer.GetGlobalTransformWithCanvas() * local;
         Vector2I previousPointer = DisplayServer.MouseGetPosition();
         try
         {
@@ -74,12 +78,12 @@ public partial class MainUI
             using (var screen = GetViewport().GetTexture().GetImage()) screen.SavePng(Path.Combine(directory, "列表悬停_" + mode + ".png"));
             GetViewport().PushInput(new InputEventMouseButton { Position = position, GlobalPosition = position, ButtonIndex = MouseButton.Right, ButtonMask = MouseButtonMask.Right, Pressed = true }, true);
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-            if (!_levelMenu.Visible || ((Vector2)_levelMenu.Position).DistanceTo(position) > 2)
-                throw new InvalidOperationException($"{mode}右键菜单偏离点击位置：点击 {position}，菜单 {_levelMenu.Position}。");
+            if (!_explorerMenu.Visible || ((Vector2)_explorerMenu.Position).DistanceTo(DisplayServer.MouseGetPosition()) > 2)
+                throw new InvalidOperationException($"{mode}右键菜单偏离点击位置：点击 {position}，菜单 {_explorerMenu.Position}。");
             using (var screen = GetViewport().GetTexture().GetImage()) screen.SavePng(Path.Combine(directory, "右键菜单_" + mode + ".png"));
-            _levelMenu.Hide(); GetViewport().PushInput(new InputEventMouseButton { Position = position, GlobalPosition = position, ButtonIndex = MouseButton.Right, Pressed = false }, true);
+            _explorerMenu.Hide(); GetViewport().PushInput(new InputEventMouseButton { Position = position, GlobalPosition = position, ButtonIndex = MouseButton.Right, Pressed = false }, true);
             GD.Print("PASS：" + mode + "悬停文字可见 / 实际右键点击与菜单位置一致");
         }
-        finally { _levelMenu.Hide(); DisplayServer.WarpMouse(previousPointer); }
+        finally { _explorerMenu.Hide(); DisplayServer.WarpMouse(previousPointer); }
     }
 }

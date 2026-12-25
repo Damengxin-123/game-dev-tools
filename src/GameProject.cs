@@ -6,7 +6,7 @@ using System.Text.Json.Nodes;
 
 namespace GameDevTools;
 
-/// <summary>游戏设计项目，统一限定关卡、物品和设计树的存储边界并持有项目锁。</summary>
+/// <summary>游戏设计项目，统一限定关卡、物品和节点图的存储边界并持有项目锁。</summary>
 public sealed class GameProject : IDisposable
 {
     /// <summary>项目描述文件名。</summary>
@@ -19,6 +19,8 @@ public sealed class GameProject : IDisposable
     public string LevelsPath => Path.Combine(DirectoryPath, "关卡布局");
     /// <summary>项目专属物品数据目录。</summary>
     public string ItemsPath => Path.Combine(DirectoryPath, "物品配置");
+    /// <summary>当前游戏项目专属的文档库目录。</summary>
+    public string DocumentsPath => Path.Combine(DirectoryPath, "文档");
     /// <summary>本实例持有的项目锁。</summary>
     private FileStream? _lock;
     /// <summary>锁文件路径。</summary>
@@ -34,7 +36,7 @@ public sealed class GameProject : IDisposable
         Name = data["name"]?.GetValue<string>() ?? throw new InvalidDataException("项目缺少名称。");
         if (!Directory.Exists(LevelsPath) || !File.Exists(Path.Combine(ItemsPath, "配置.json"))) throw new InvalidDataException("游戏项目的关卡或物品目录缺失。");
         _lockPath = Path.Combine(DirectoryPath, Manifest + ".lock");
-        _lock = SidecarLock.Acquire(_lockPath, "游戏项目仍被其他进程占用，或锁信息无法确认。");
+        _lock = SidecarLock.Acquire(_lockPath, "游戏项目仍被其他进程占用，或锁信息无法确认。", recoverEmpty: true);
         try { _lock.Write(Encoding.UTF8.GetBytes($"{Environment.ProcessId}\n{System.Diagnostics.Process.GetCurrentProcess().ProcessName}\n{Environment.MachineName}\n")); _lock.Flush(true); }
         catch { Dispose(); throw; }
     }
@@ -46,9 +48,10 @@ public sealed class GameProject : IDisposable
         if (Directory.Exists(root) || File.Exists(root)) throw new IOException("同名目录已存在，请使用其他项目名称。");
         Directory.CreateDirectory(root); Directory.CreateDirectory(Path.Combine(root, "关卡布局"));
         ItemStore.CreateEmpty(Path.Combine(root, "物品配置"));
+        Directory.CreateDirectory(Path.Combine(root, "文档"));
         Directory.CreateDirectory(Path.Combine(root, "时间线")); Directory.CreateDirectory(Path.Combine(root, "资源管理"));
         Directory.CreateDirectory(Path.Combine(root, "人物设计")); Directory.CreateDirectory(Path.Combine(root, "背景设定"));
-        Directory.CreateDirectory(Path.Combine(root, "行为树")); Directory.CreateDirectory(Path.Combine(root, "交互树"));
+        Directory.CreateDirectory(Path.Combine(root, "节点图"));
         LevelDocument.AtomicWrite(Path.Combine(root, Manifest), new JsonObject { ["format"] = "GameDevTools.GameProject", ["version"] = 1, ["name"] = name }.ToJsonString(LevelDocument.Options));
         return root;
     }

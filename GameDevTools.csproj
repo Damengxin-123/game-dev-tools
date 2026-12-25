@@ -20,4 +20,9 @@
       <Reference Remove="@(Reference)" Condition="$([System.String]::Copy('%(Reference.Identity)').EndsWith('Microsoft.Web.WebView2.Wpf.dll')) Or $([System.String]::Copy('%(Reference.Identity)').EndsWith('Microsoft.Web.WebView2.WinForms.dll'))" />
     </ItemGroup>
   </Target>
+  <ItemGroup>
+    <EmbeddedResource Include="assets/document-editor.html" LogicalName="GameDevTools.DocumentEditor.html" />
+    <EmbeddedResource Include="assets/document-editor.css" LogicalName="GameDevTools.DocumentEditor.css" />
+    <EmbeddedResource Include="assets/document-editor.js" LogicalName="GameDevTools.DocumentEditor.js" />
+  </ItemGroup>
 </Project>

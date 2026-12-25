@@ -7,7 +7,7 @@ using System.Threading.Tasks;
 
 namespace GameDevTools;
 
-/// <summary>独立文档库的 MCP 工具声明与页面事务入口。</summary>
+/// <summary>项目文档库的 MCP 工具声明与页面事务入口。</summary>
 public static class DocumentMcpTools
 {
     /// <summary>全部文档接口的稳定名称。</summary>
@@ -20,7 +20,7 @@ public static class DocumentMcpTools
         // 所有写入统一说明版本及人工编辑保护。
         object Tool(string suffix, string title, Dictionary<string, object> properties, string[] required, bool write = false) => new {
             name = "documents." + suffix, title = "文档／" + title,
-            description = title + "。独立文档库，无需游戏项目；读取仅包含已保存内容。" + (write ? "写入需要最新 expectedRevision，立即保存；富文本文档处于编辑状态时拒绝写入，请用户保存并关闭后重试。" : ""),
+            description = title + "。当前项目专属文档库，需要先创建或打开游戏项目；读取仅包含已保存内容。" + (write ? "写入需要最新 expectedRevision，立即保存；富文本文档处于编辑状态时拒绝写入，请用户保存并关闭后重试。" : ""),
             inputSchema = new { type = "object", properties, required, additionalProperties = false },
             annotations = new { readOnlyHint = !write, destructiveHint = write, openWorldHint = false }
         };

@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'nonce-document-body';">
+  <style>/*EDITOR_STYLE*/</style>
+</head>
+<body>
+  <main id="paper">
+    <div id="document-title" title="双击重命名文档"></div>
+    <div id="body" contenteditable="true" spellcheck="false" aria-label="文档正文"></div>
+  </main>
+  <div id="block-tools" class="floating" hidden>
+    <button id="add-block" title="插入内容块">＋</button>
+    <button id="block-handle" draggable="true" title="拖动调整顺序；点击管理内容块">⋮⋮</button>
+  </div>
+  <div id="selection-tools" class="floating panel" hidden>
+    <button data-command="bold" title="粗体 Ctrl+B"><b>B</b></button>
+    <button data-command="italic" title="斜体 Ctrl+I"><i>I</i></button>
+    <button data-command="underline" title="下划线 Ctrl+U"><u>U</u></button>
+    <button data-command="strikeThrough" title="删除线"><s>S</s></button>
+    <button data-editor-action="inlineCode" title="行内代码">〈/〉</button>
+    <button data-host-action="link" title="插入链接 Ctrl+K">链接</button>
+    <button data-palette="text" title="文字颜色">A</button>
+    <button data-palette="highlight" title="文字高亮">高亮</button>
+  </div>
+  <div id="quick-menu" class="panel" role="listbox" hidden></div>
+  <div id="block-menu" class="panel menu" hidden></div>
+  <div id="color-menu" class="panel colors" hidden></div>
+  <div id="table-tools" class="floating panel" hidden>
+    <button data-table="row" title="在当前行下方插入">＋行</button>
+    <button data-table="column" title="在当前列右侧插入">＋列</button>
+    <button data-table="merge" title="Shift+单击选择区域后合并">合并</button>
+    <button data-table="split" title="拆分当前合并单元格">拆分</button>
+    <button data-palette="cell" title="单元格背景色">底色</button>
+  </div>
+  <div id="find-bar" class="panel" hidden>
+    <input id="find-query" placeholder="查找正文" aria-label="查找正文">
+    <input id="replace-value" placeholder="替换为" aria-label="替换为">
+    <span id="find-count">0 / 0</span>
+    <button id="find-prev" title="上一个">↑</button><button id="find-next" title="下一个">↓</button>
+    <button id="replace-one">替换</button><button id="replace-all">全部替换</button>
+    <button id="close-find" title="关闭查找">×</button>
+  </div>
+  <div id="editor-toast" role="status" hidden></div>
+  <script nonce="document-body">/*EDITOR_SCRIPT*/</script>
+</body>
+</html>

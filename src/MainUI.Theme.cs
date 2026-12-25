@@ -16,10 +16,6 @@ public partial class MainUI
     private Label _themeDescription = null!;
     /// <summary>全局底色。</summary>
     private ColorRect _background = null!;
-    /// <summary>全局状态栏。</summary>
-    private Label _workbenchStatus = null!;
-    /// <summary>显示已载入内容数量的导航徽章。</summary>
-    private readonly Dictionary<string, Label> _navigationBadges = new();
 
     /// <summary>校验配置中的主题标识，未知配置回退至亮色主题。</summary>
     private static string NormalizeTheme(string id) => id == "midnight" ? id : "champagne";
@@ -36,12 +32,13 @@ public partial class MainUI
     {
         _themeId = NormalizeTheme(id);
         Theme = UiTheme.Load(_themeId, Theme?.DefaultFontSize ?? (int)_preferences.GetValue("ui", "font_size", 14));
-        UpdateThemeDecorations();
+        UpdateThemeDecorations(); RefreshDialogThemes();
         if (_themeChoice != null) _themeChoice.Select(_themeId == "midnight" ? 0 : 1);
         if (_themeDescription != null) _themeDescription.Text = _themeId == "midnight"
             ? "深蓝黑底色 · 蓝紫高亮 · 青色点缀，适合专注创作。"
             : "暖白与象牙色 · 香槟金强调，明亮、温暖、整洁。";
         RedrawThemeCanvases(this);
+        if (_explorerSources.Count > 0) RefreshExplorer(true);
         if (persist) { _preferences.SetValue("ui", "theme", _themeId); SavePreferences(); }
     }
 
@@ -87,37 +84,16 @@ public partial class MainUI
         SetTheme(_themeId, false);
     }
 
-    /// <summary>创建直接承载功能页面的工作区和底部状态栏。</summary>
-    private VBoxContainer BuildWorkbench(HBoxContainer shell)
+    /// <summary>创建直接承载功能页面的工作区，不保留底部信息栏。</summary>
+    private VBoxContainer BuildWorkbench(HSplitContainer shell)
     {
         var right = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ExpandFill };
         right.AddThemeConstantOverride("separation", 0); shell.AddChild(right);
         var margin = new MarginContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
-        foreach (string edge in new[] { "left", "right", "top", "bottom" }) margin.AddThemeConstantOverride("margin_" + edge, 6);
+        foreach (string edge in new[] { "left", "right", "top", "bottom" }) margin.AddThemeConstantOverride("margin_" + edge, 3);
         right.AddChild(margin);
-        var content = new VBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill }; content.AddThemeConstantOverride("separation", 16); margin.AddChild(content);
-        var bottom = new HBoxContainer(); _workbenchStatus = Text("就绪", 12, "7d8798"); bottom.AddChild(_workbenchStatus); bottom.AddChild(Spacer()); bottom.AddChild(Text("本地工作空间  ·  米 / 秒", 12, "7d8798"));
-        var bottomPanel = Card(bottom); bottomPanel.ThemeTypeVariation = "BarPanel"; right.AddChild(bottomPanel);
+        var content = new VBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill }; content.AddThemeConstantOverride("separation", 3); margin.AddChild(content);
         UpdateThemeDecorations(); return content;
-    }
-
-    /// <summary>展示当前已载入的内容数量；切页及关卡编辑刷新时同步。</summary>
-    private void UpdateNavigationBadges()
-    {
-        foreach (var (id, badge) in _navigationBadges)
-        {
-            int? count = id switch {
-                "ui_design" => _uiDesignStudio?.Session.Document?.Screens.Count,
-                "layout" => _session.Document.Objects.Count,
-                "items" => _itemStudio?.Store?.Rows("items").Count(),
-                "resources" => _resourceStudio?.Store?.Document.Entries.Count(entry => !entry.Deleted),
-                "characters" => _characterStudio?.Session.Document?.Entries.Count,
-                "background" => _backgroundStudio?.Session.Document?.Entries.Count,
-                "timeline" => _timelineStudio?.Session.Document?.Entries.Count,
-                _ => null
-            };
-            badge.Text = count == null ? "—" : count > 999 ? "999+" : count.Value.ToString();
-        }
     }
 
 }

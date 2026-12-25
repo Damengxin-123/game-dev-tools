@@ -28,13 +28,13 @@ public static class McpChecks
     /// <summary>验证说明查询无需主线程、项目或启用业务分类，参数错误保持标准工具错误。</summary>
     private static async Task CheckIndependentHelp(int port)
     {
-        using var server = new McpServer(port, (_, _, _) => throw new InvalidOperationException("说明查询不得进入业务调度。")) { LevelEnabled = false, ItemEnabled = false, CharactersEnabled = false, BackgroundEnabled = false, DocumentsEnabled = false };
+        using var server = new McpServer(port, (_, _, _) => throw new InvalidOperationException("说明查询不得进入业务调度。")) { LevelEnabled = false, ItemEnabled = false, CharactersEnabled = false, BackgroundEnabled = false, DocumentsEnabled = false, EditorsEnabled = false, InteractablesEnabled = false };
         using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
         client.DefaultRequestHeaders.Accept.ParseAdd("application/json, text/event-stream");
         var list = await Rpc(client, server.Url, "tools/list", new { });
         Check(list.GetProperty("tools").GetArrayLength() == 1 && list.GetProperty("tools")[0].GetProperty("name").GetString() == McpHelpTools.Name, "所有业务分类关闭时仍公开说明入口");
         var index = (await Tool(client, server.Url, McpHelpTools.Name, new { })).GetProperty("structuredContent");
-        Check(index.GetProperty("mode").GetString() == "index" && index.GetProperty("categories").GetArrayLength() == 6, "无项目查询功能索引");
+        Check(index.GetProperty("mode").GetString() == "index" && index.GetProperty("categories").GetArrayLength() == 8, "无项目查询功能索引");
         var help = (await Tool(client, server.Url, McpHelpTools.Name, new { query = "level.apply" })).GetProperty("structuredContent").GetProperty("matches");
         var actual = JsonSerializer.SerializeToElement(LevelMcpTools.Catalog(), McpServer.Json).EnumerateArray().First(t => t.GetProperty("name").GetString() == "level.apply");
         Check(help.GetArrayLength() == 1 && !help[0].GetProperty("enabled").GetBoolean() && help[0].GetProperty("tool").GetProperty("inputSchema").GetRawText() == actual.GetProperty("inputSchema").GetRawText(), "精确查询关闭分类并复用真实参数模式");
@@ -63,17 +63,23 @@ public static class McpChecks
             using var request = new HttpRequestMessage(HttpMethod.Post, url) { Content = new StringContent("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}", Encoding.UTF8, "application/json") }; request.Headers.Add("Origin", "https://example.com"); using var response = await client.SendAsync(request); Check(response.IsSuccessStatusCode, "带来源头请求可直接连接");
             var init = await Rpc(client, url, "initialize", new { protocolVersion = "2025-11-25", capabilities = new { }, clientInfo = new { name = "test", version = "1" } }); Check(init.GetProperty("protocolVersion").GetString() == "2025-11-25", "协议协商");
             using var notification = await client.PostAsync(url, new StringContent("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}", Encoding.UTF8, "application/json")); Check(notification.StatusCode == HttpStatusCode.Accepted, "通知响应");
-            var list = await Rpc(client, url, "tools/list", new { }); Check(list.GetProperty("tools").GetArrayLength() == 9 + ProjectMcpTools.Names.Count + ItemMcpTools.Names.Count + LoreMcpTools.Names("characters").Count + LoreMcpTools.Names("background").Count + DocumentMcpTools.Names.Count, "分类工具发现");
+            var list = await Rpc(client, url, "tools/list", new { }); Check(list.GetProperty("tools").GetArrayLength() == 1 + LevelMcpTools.Names.Count + ProjectMcpTools.Names.Count + ItemMcpTools.Names.Count + LoreMcpTools.Names("characters").Count + LoreMcpTools.Names("background").Count + DocumentMcpTools.Names.Count + EditorMcpTools.Names.Count + InteractableMcpTools.Names.Count, "分类工具发现");
+            var graphHelp = (await Tool(client, url, McpHelpTools.Name, new { query = "节点图" })).GetProperty("structuredContent").GetProperty("matches");
+            Check(graphHelp.GetArrayLength() == 4 && graphHelp.EnumerateArray().All(x => x.GetProperty("tool").GetProperty("name").GetString()!.StartsWith("graph.")), "节点图接口说明");
             var itemCatalog = await Tool(client, url, "item.get_catalog", new { }); Check(itemCatalog.GetProperty("structuredContent").GetProperty("attributes").GetArrayLength() >= 23, "物品 HTTP 属性目录");
             var itemRows = await Tool(client, url, "item.list_records", new { kind = "items", limit = 2 }); Check(itemRows.GetProperty("structuredContent").GetProperty("records").GetArrayLength() == 2, "物品 HTTP 分页");
             var category = ui.FindChildren("*", "CheckBox", true, false).OfType<CheckBox>().First(c => c.Text == "关卡设计");
             category.ButtonPressed = false;
-            try { var disabled = await Rpc(client, url, "tools/list", new { }); Check(disabled.GetProperty("tools").GetArrayLength() == 1 + ItemMcpTools.Names.Count + LoreMcpTools.Names("characters").Count + LoreMcpTools.Names("background").Count + DocumentMcpTools.Names.Count, "分类停用"); }
+            try { var disabled = await Rpc(client, url, "tools/list", new { }); Check(disabled.GetProperty("tools").GetArrayLength() == 1 + ItemMcpTools.Names.Count + LoreMcpTools.Names("characters").Count + LoreMcpTools.Names("background").Count + DocumentMcpTools.Names.Count + EditorMcpTools.Names.Count + InteractableMcpTools.Names.Count, "分类停用"); }
             finally { category.ButtonPressed = true; }
             var state = (await Tool(client, url, "level.get_document", new { })).GetProperty("structuredContent");
             await Tool(client, url, McpHelpTools.Name, new { query = "物品配置" });
             var afterHelp = (await Tool(client, url, "level.get_document", new { })).GetProperty("structuredContent");
-            Check(state.GetProperty("revision").GetString() == afterHelp.GetProperty("revision").GetString(), "说明查询不修改当前文档"); string revision = state.GetProperty("revision").GetString()!; int count = state.GetProperty("objectCount").GetInt32();
+            Check(state.GetProperty("revision").GetString() == afterHelp.GetProperty("revision").GetString(), "说明查询不修改当前文档"); string revision = state.GetProperty("revision").GetString()!;
+            var configured = await Tool(client, url, "level.configure", new { expectedRevision = revision, settings = new { gridStep = 2.5 } });
+            Check(!configured.GetProperty("isError").GetBoolean(), "关卡绘图设置接口");
+            await Tool(client, url, "level.history", new { expectedRevision = configured.GetProperty("structuredContent").GetProperty("revision").GetString(), action = "undo" });
+            int count = state.GetProperty("objectCount").GetInt32();
             var created = await Tool(client, url, "level.apply", new { expectedRevision = revision, operations = new[] { new { action = "create", @object = new { preset = "建筑", name = "MCP 测试建筑", points = new[] { new[] { 90d, 10d }, new[] { 100d, 10d }, new[] { 100d, 20d }, new[] { 90d, 20d } } } } } });
             Check(!created.GetProperty("isError").GetBoolean(), "创建图形"); var changed = created.GetProperty("structuredContent"); string id = changed.GetProperty("createdIds")[0].GetString()!; string next = changed.GetProperty("revision").GetString()!; Check(changed.GetProperty("objectCount").GetInt32() == count + 1, "当前会话实时更新");
             var details = await Tool(client, url, "level.get_objects", new { ids = new[] { id } }); Check(details.GetProperty("structuredContent").GetProperty("objects")[0].GetProperty("points").GetArrayLength() == 4, "读取完整节点");
@@ -96,7 +102,7 @@ public static class McpChecks
             {
                 var drawnImage = await Tool(client, url, "level.capture", new { width = 900 });
                 Check(!drawnImage.GetProperty("isError").GetBoolean(), "新建项目的绘图可获取预览");
-                ui.FindChildren("*", "Button", true, false).OfType<Button>().First(b => b.Text.Contains("MCP 服务")).EmitSignal(Button.SignalName.Pressed);
+                ui.ShowMcpCheckPage();
                 await ui.ToSignal(ui.GetTree(), SceneTree.SignalName.ProcessFrame); await ui.ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
                 using var preview = ui.GetViewport().GetTexture().GetImage(); preview.SavePng(ProjectSettings.GlobalizePath("user://MCP服务预览.png"));
             }
@@ -106,4 +112,11 @@ public static class McpChecks
         }
         finally { ui.StopMcp(); }
     }
+}
+
+/// <summary>验证时直接打开服务页，不依赖导航菜单的控件形态。</summary>
+public partial class MainUI
+{
+    /// <summary>显示实际 MCP 设置以验证图形布局。</summary>
+    internal void ShowMcpCheckPage() => ShowPage("mcp");
 }

@@ -1,9 +1,9 @@
 namespace GameDevTools;
 
-/// <summary>将独立文档库接入工具导航。</summary>
+/// <summary>将项目专属文档库接入工具导航。</summary>
 public partial class MainUI
 {
-    /// <summary>跨游戏项目使用的文档页面。</summary>
+    /// <summary>当前游戏项目的文档页面。</summary>
     private DocumentsPage _documentsStudio = null!;
 
     /// <summary>创建文档页面，复用主窗口主题偏好。</summary>

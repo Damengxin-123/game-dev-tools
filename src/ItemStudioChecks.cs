@@ -15,7 +15,28 @@ public static class ItemStudioChecks
     private static void Require(bool value, string message) { if (!value) throw new InvalidOperationException("物品验证失败：" + message); }
     /// <summary>确认不合法操作被拒绝。</summary>
     private static void Rejected(Action action, string message) { bool failed = false; try { action(); } catch (Exception e) when (e is IOException or InvalidDataException or InvalidOperationException) { failed = true; } Require(failed, message); }
-    /// <summary>仅对临时目录执行写入验证，界面读取正式迁移数据。</summary>
+    /// <summary>生成带图标和扩展字段的最小样例，默认验证无需本机迁移数据。</summary>
+    internal static string CreateSampleDirectory()
+    {
+        string directory = Directory.CreateTempSubdirectory("ItemStudio-sample-").FullName;
+        ItemStore.CreateEmpty(directory);
+        using var store = new ItemStore(directory);
+        using var image = Image.CreateEmpty(16, 16, false, Image.Format.Rgba8);
+        image.Fill(Colors.Blue);
+        string path = Path.Combine(directory, "练习剑.png");
+        if (image.SavePng(path) != Error.Ok) throw new IOException("无法创建验证图标。");
+        var sword = ItemStore.NewRecord("items", "物品.装备.武器");
+        sword["name"] = "练习剑";
+        sword["iconId"] = store.ImportImages([path], "通用")[0];
+        sword["sourceRecord"] = new JsonObject { ["sourceId"] = "test-sword" };
+        store.Save("items", sword);
+        var material = ItemStore.NewRecord("items", "物品.材料");
+        material["name"] = "木材";
+        store.Save("items", material);
+        return directory;
+    }
+
+    /// <summary>仅对临时副本执行写入验证，界面可读取样例或指定的旧版数据。</summary>
     public static async Task Run(MainUI ui, ItemStudioPage page)
     {
         var source = page.Store ?? throw new InvalidOperationException("物品工作区未加载。");
@@ -37,6 +58,21 @@ public static class ItemStudioChecks
             store.EditCategory("items", "rename", "物品.材料.验证分类", "验证改名"); Require(ItemStore.Text(store.Find("items", id), "category") == "物品.材料.验证改名", "分类联动改名");
             Rejected(() => store.EditCategory("items", "delete", "物品.材料", ""), "固定分类保护");
             using var image = Image.CreateEmpty(16, 16, false, Image.Format.Rgba8); image.Fill(Colors.Red); string png = Path.Combine(dir, "验证图标.png"); image.SavePng(png); int count = store.Rows("assets").Count(); store.ImportImages([png], "通用"); store.ImportImages([png], "通用"); Require(store.Rows("assets").Count() == count + 1, "图片导入与去重");
+            string collection = store.CreateCollection("验证多物品集合", "物品.材料");
+            var memberA = ItemStore.NewRecord("items", "物品.材料"); memberA["name"] = "集合材料甲"; memberA["collectionId"] = collection; store.Save("items", memberA);
+            var memberB = ItemStore.NewRecord("items", "物品.材料"); memberB["name"] = "集合材料乙"; memberB["collectionId"] = collection;
+            memberB["recipe"] = new JsonArray(new JsonObject { ["itemId"] = ItemStore.Text(memberA, "id"), ["quantity"] = 2 }); store.Save("items", memberB);
+            string copy = store.DuplicateCollection(collection); Require(store.CollectionItems(copy).Count() == 2, "复制集合包含全部物品");
+            var copiedA = store.CollectionItems(copy).Single(r => ItemStore.Text(r, "name") == "集合材料甲");
+            var copiedB = store.CollectionItems(copy).Single(r => ItemStore.Text(r, "name") == "集合材料乙");
+            Require(ItemStore.Text(copiedB["recipe"]![0], "itemId") == ItemStore.Text(copiedA, "id"), "复制集合重映射内部配方");
+            var external = (JsonObject)copiedB.DeepClone(); external["recipe"] = new JsonArray(new JsonObject { ["itemId"] = ItemStore.Text(memberA, "id"), ["quantity"] = 1 }); store.Save("items", external);
+            Rejected(() => store.DeleteCollection(collection), "集合删除保护外部配方引用");
+            store.DeleteCollection(copy); store.RenameCollection(collection, "验证集合改名");
+            Require(store.CollectionItems(collection).Count() == 2 && ItemStore.Text(store.FindCollection(collection), "name") == "验证集合改名", "集合改名保留全部物品");
+            store.DeleteCollection(collection);
+            string empty = store.CreateCollection("验证空集合", "物品.材料"); Require(!store.CollectionItems(empty).Any(), "空集合不自动创建物品");
+            var invalid = (JsonObject)memberA.DeepClone(); invalid["collectionId"] = "不存在的集合"; Rejected(() => store.Save("items", invalid), "拒绝不存在的集合归属");
             File.AppendAllText(file, "\n"); Rejected(() => store.Save("items", row), "外部修改冲突保护");
         }
         Require(!File.Exists(Path.Combine(dir, ".工作区锁")), "关闭释放锁"); using (var reopened = new ItemStore(dir)) Require(reopened.Rows("items").Count() == source.Rows("items").Count() + 2, "保存后重新打开");
@@ -48,11 +84,25 @@ public static class ItemStudioChecks
         var created = JsonSerializer.SerializeToNode(mcp.Execute("item.save_record", JsonSerializer.SerializeToElement(new { kind = "items", expectedRevision = revision, record = new { name = "MCP 临时验证", category = "物品.材料" } })))!;
         Require(created["structuredContent"]!["revision"]!.GetValue<int>() == revision + 1, "物品 MCP 新建并保存");
         Rejected(() => mcp.Execute("item.delete_record", JsonSerializer.SerializeToElement(new { kind = "items", expectedRevision = revision, id = created["structuredContent"]!["id"]!.GetValue<string>() })), "MCP 过期修订保护");
+        string createdId = created["structuredContent"]!["id"]!.GetValue<string>();
+        string activeCollection = ItemStore.Text(page.Store.Find("items", createdId), "collectionId");
+        page.OpenWorkspace("items", activeCollection);
+        Require(page.WorkspaceResourceId == activeCollection, "工作区标签以集合为身份");
         page.NewRecord(); Require(page.Dirty, "原生新建草稿");
         Rejected(() => mcp.Execute("item.save_record", JsonSerializer.SerializeToElement(new { kind = "items", expectedRevision = revision + 1, record = new { name = "不应写入" } })), "MCP 人工草稿保护");
+        var parked = page.ParkWorkspace(); string emptyCollection = ItemStore.Text(page.Store.Collections.Single(c => ItemStore.Text(c, "name") == "验证空集合"), "id");
+        page.OpenWorkspace("items", emptyCollection); Require(page.WorkspaceResourceId == emptyCollection && !page.Dirty, "空集合独立工作区");
+        parked.Restore(); Require(page.Dirty && page.WorkspaceResourceId == activeCollection, "集合切换保留成员草稿"); page.DiscardWorkspace();
+        var collectionResult = JsonSerializer.SerializeToNode(mcp.Execute("item.edit_collection", JsonSerializer.SerializeToElement(new { action = "add", name = "MCP 集合", category = "物品.材料", expectedRevision = page.Store.Revision })))!;
+        string mcpCollection = collectionResult["structuredContent"]!["id"]!.GetValue<string>();
+        Require(page.Store.FindCollection(mcpCollection) != null, "MCP 创建集合");
+        var filtered = JsonSerializer.SerializeToNode(mcp.Execute("item.list_records", JsonSerializer.SerializeToElement(new { kind = "items", collectionId = emptyCollection })))!;
+        Require(filtered["structuredContent"]!["total"]!.GetValue<int>() == 0, "MCP 按集合筛选");
         page.OpenDirectory(source.DirectoryPath);
         ui.ShowItemsForCheck(); page.SelectRecord(ItemStore.Text(source.Rows("items").First(r => ItemStore.Within(ItemStore.Text(r, "category"), "物品.装备") && ItemStore.Text(r, "iconId") != ""), "id"));
+        page.Refresh();
         await ui.ToSignal(ui.GetTree(), SceneTree.SignalName.ProcessFrame);
+        Require(page.CollectionLayoutValid(), "集合左侧仅显示成员列表，右侧显示信息表单");
         if (OS.GetCmdlineUserArgs().Contains("--visual-test"))
         {
             await ui.ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw); string output = ProjectSettings.GlobalizePath("res://build/验证"); Directory.CreateDirectory(output);

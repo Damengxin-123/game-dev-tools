@@ -8,17 +8,7 @@ namespace GameDevTools;
 public partial class MainUI
 {
     /// <summary>验证模式使用临时项目，不改写最近游戏项目偏好。</summary>
-    private bool _checking;
-    /// <summary>功能导航容器。</summary>
-    private VBoxContainer _sidebar = null!;
-    /// <summary>导航展开时显示的文字。</summary>
-    private readonly List<Control> _sidebarLabels = new();
-    /// <summary>导航按钮的完整标题。</summary>
-    private readonly Dictionary<Button, string> _navigationTitles = new();
-    /// <summary>导航收起开关。</summary>
-    private Button _sidebarToggle = null!;
-    /// <summary>导航折叠状态。</summary>
-    private bool _sidebarCollapsed;
+    private bool _checking => _selectedCheck != null;
     /// <summary>当前关卡编辑区。</summary>
     private VBoxContainer _layoutEditor = null!;
     /// <summary>当前游戏项目名称。</summary>
@@ -27,19 +17,20 @@ public partial class MainUI
     private readonly Dictionary<string, Texture2D> _uiIcons = new();
 
     /// <summary>生成线性矢量图标，避免依赖字体中的特殊符号。</summary>
-    private Texture2D UiIcon(string id, int size = 22)
+    private Texture2D UiIcon(string id, int size = 16)
     {
         string cacheKey = id + ":" + size;
         if (_uiIcons.TryGetValue(cacheKey, out var cached)) return cached;
         string shape = id switch
         {
+            "project_file" => "<path d='M5 2h9l5 5v15H5zM14 2v6h5M8 12h8M8 16h6'/>",
+            "workspace" => "<path d='M3 6h15v15H3zM7 2h14v15M3 10h15M8 10v11'/>",
             "projects" or "folder" => "<path d='M3 7V5h7l2 2h9v13H3z'/>",
             "layout" or "polygon" => "<path d='m4 9 8-6 9 8-5 10-13-3z'/>",
             "ui_design" => "<rect x='2' y='3' width='20' height='18' rx='2'/><path d='M2 8h20M8 8v13M11 12h8m-8 4h6'/>",
             "resources" => "<rect x='3' y='3' width='18' height='18' rx='2'/><circle cx='8' cy='8' r='2'/><path d='m3 18 6-6 4 4 3-3 5 5'/>",
             "items" => "<path d='m12 3 9 5v9l-9 5-9-5V8zm-9 5 9 5 9-5M12 13v9'/>",
-            "behavior" => "<path d='M12 3v6M5 9h14M5 9v6m14-6v6M12 9v6'/><rect x='2' y='15' width='6' height='5' rx='1'/><rect x='9' y='15' width='6' height='5' rx='1'/><rect x='16' y='15' width='6' height='5' rx='1'/>",
-            "interaction" => "<path d='M3 4h14v10H9l-4 4v-4H3zM17 8h4v12l-4-3h-5v-3'/>",
+            "graph" => "<path d='M8 12h4M16 6h-4v12h4'/><rect x='2' y='9' width='6' height='6' rx='1'/><rect x='16' y='3' width='6' height='6' rx='1'/><rect x='16' y='15' width='6' height='6' rx='1'/>",
             "timeline" => "<path d='M2 12h20M5 8v8m7-12v16m7-12v8'/><circle cx='5' cy='18' r='2'/><circle cx='19' cy='5' r='2'/>",
             "mcp" => "<path d='m8 7-5 5 5 5m8-10 5 5-5 5M14 4l-4 16'/>",
             "documents" or "background" => "<path d='M3 4h7l2 2 2-2h7v16h-7l-2 2-2-2H3zM12 6v16M5 8h4m-4 4h4m6-4h4m-4 4h4'/>",
@@ -84,47 +75,9 @@ public partial class MainUI
     private Button IconButton(string icon, string title, Action action)
     {
         var button = Button("", action); button.Icon = UiIcon(icon); button.TooltipText = title;
-        button.CustomMinimumSize = new Vector2(36, 34); button.IconAlignment = HorizontalAlignment.Center;
+        button.CustomMinimumSize = new Vector2(26, 26); button.IconAlignment = HorizontalAlignment.Center;
         button.ThemeTypeVariation = "IconButton";
         button.AddThemeConstantOverride("h_separation", 0); return button;
-    }
-
-    /// <summary>创建可收起为单列图标的全局功能栏。</summary>
-    private void BuildSidebar(HBoxContainer shell)
-    {
-        _sidebar = new VBoxContainer(); var sidebarPanel = Card(_sidebar); sidebarPanel.ThemeTypeVariation = "SidebarPanel"; shell.AddChild(sidebarPanel);
-        _sidebarToggle = IconButton("collapse", "收起功能导航", () => SetSidebarCollapsed(!_sidebarCollapsed)); _sidebar.AddChild(_sidebarToggle);
-        foreach (var label in new[] { Text("开发工具", 23, "315ee7"), Text("工作空间", 11, "98a2b3") }) { _sidebar.AddChild(label); _sidebarLabels.Add(label); }
-        _sidebar.AddChild(new HSeparator());
-        foreach (var (id, title) in new[] { ("projects", "项目管理"), ("layout", "关卡布局"), ("ui_design", "UI 设计"), ("items", "物品配置"), ("resources", "资源管理"), ("documents", "文档"), ("characters", "人物设计"), ("background", "背景设定"), ("behavior", "行为树"), ("interaction", "交互树"), ("timeline", "时间线"), ("mcp", "MCP 服务"), ("help", "使用指南"), ("settings", "设置") })
-        {
-            if (id == "settings") _sidebar.AddChild(Spacer(true));
-            var button = IconButton(id, title, () => ShowPage(id)); button.ToggleMode = true; button.ThemeTypeVariation = "NavigationButton"; _sidebar.AddChild(button);
-            _navigation[id] = button; _navigationTitles[button] = title;
-            if (id is "ui_design" or "layout" or "items" or "resources" or "characters" or "background" or "timeline")
-            {
-                var badge = new Label { Text = "—", ThemeTypeVariation = "BadgeLabel", HorizontalAlignment = HorizontalAlignment.Center, MouseFilter = MouseFilterEnum.Ignore, TooltipText = "当前已载入内容的数量" };
-                button.AddChild(badge); badge.SetAnchorsAndOffsetsPreset(LayoutPreset.CenterRight);
-                badge.OffsetLeft = -50; badge.OffsetRight = -8; badge.OffsetTop = -12; badge.OffsetBottom = 12;
-                _navigationBadges[id] = badge;
-            }
-        }
-        var footer = Text("本地工作空间", 12, "31a27a"); _sidebar.AddChild(footer); _sidebarLabels.Add(footer);
-        SetSidebarCollapsed((bool)_preferences.GetValue("ui", "sidebar_collapsed", false), false);
-    }
-
-    /// <summary>切换导航宽度并记住用户偏好。</summary>
-    private void SetSidebarCollapsed(bool collapsed, bool persist = true)
-    {
-        _sidebarCollapsed = collapsed; _sidebar.CustomMinimumSize = new Vector2(collapsed ? 34 : 204, 0);
-        _sidebar.AddThemeConstantOverride("separation", collapsed ? 0 : 8);
-        ((PanelContainer)_sidebar.GetParent()).ThemeTypeVariation = collapsed ? "CompactSidebarPanel" : "SidebarPanel";
-        _sidebarToggle.CustomMinimumSize = new Vector2(collapsed ? 34 : 36, 34);
-        foreach (var label in _sidebarLabels) label.Visible = !collapsed;
-        foreach (var badge in _navigationBadges.Values) badge.Visible = !collapsed;
-        foreach (var (button, title) in _navigationTitles) { button.ThemeTypeVariation = collapsed ? "CompactNavigationButton" : "NavigationButton"; button.CustomMinimumSize = new Vector2(collapsed ? 34 : 36, 34); button.Text = collapsed ? "" : title; button.Alignment = collapsed ? HorizontalAlignment.Center : HorizontalAlignment.Left; button.IconAlignment = collapsed ? HorizontalAlignment.Center : HorizontalAlignment.Left; button.AddThemeConstantOverride("h_separation", collapsed ? 0 : 10); }
-        _sidebarToggle.Icon = UiIcon(collapsed ? "expand" : "collapse"); _sidebarToggle.TooltipText = collapsed ? "展开功能导航" : "收起功能导航";
-        if (persist) { _preferences.SetValue("ui", "sidebar_collapsed", collapsed); SavePreferences(); }
     }
 
     /// <summary>创建项目树、顶部绘图工具、画布浮动辅助工具及右侧属性。</summary>
@@ -139,18 +92,18 @@ public partial class MainUI
         AddToolGroup(toolbar, new[] { ("select", "选择 / 编辑"), ("points", "点集"), ("polyline", "连续折线"), ("polygon", "多边形") });
         AddToolGroup(toolbar, new[] { ("绿化", "绿化"), ("农田", "农田"), ("山地", "山地"), ("沙漠", "沙漠"), ("森林", "森林"), ("普通平原", "普通平原"), ("水域", "水域") }, true);
         AddToolGroup(toolbar, new[] { ("道路", "道路"), ("家具", "家具"), ("建筑", "建筑"), ("刷怪点", "刷怪点"), ("NPC", "NPC"), ("移动路线", "移动路线") }, true);
-        var actions = new HFlowContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(100, 0) }; toolbar.AddChild(new VSeparator()); toolbar.AddChild(actions);
+        var actions = new HFlowContainer { CustomMinimumSize = new Vector2(168, 0) }; toolbar.AddChild(new VSeparator()); toolbar.AddChild(actions);
         foreach (var (icon, title, action) in new (string, string, Action)[] { ("undo", "撤销（Ctrl+Z）", () => _canvas.History(false)), ("redo", "重做（Ctrl+Y）", () => _canvas.History(true)), ("fit", "查看全部", () => _canvas.Fit()), ("done", "完成图形（Enter）", () => _canvas.Finish()), ("cancel", "取消绘制（Esc）", () => _canvas.Cancel()), ("save", "保存关卡（Ctrl+S）", () => Save(false)) }) actions.AddChild(IconButton(icon, title, action));
         var drawing = new HBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill }; _layoutEditor.AddChild(drawing);
         var surface = new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(350, 300) }; drawing.AddChild(surface);
         _canvas = new LevelCanvas { Session = _session }; surface.AddChild(_canvas); _canvas.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        _canvas.Changed += Refresh; _canvas.SelectionChanged += RefreshInspector; _canvas.Message += Status; _canvas.PointerInfo += value => _coordinates.Text = value;
+        _canvas.Changed += Refresh; _canvas.SelectionChanged += RefreshInspector; _canvas.Message += Status;
         var overlays = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore }; surface.AddChild(overlays); overlays.SetAnchorsAndOffsetsPreset(LayoutPreset.TopWide); overlays.OffsetLeft = 8; overlays.OffsetTop = 8; overlays.OffsetRight = -8;
         var helpers = new HBoxContainer(); helpers.AddThemeConstantOverride("separation", 2); overlays.AddChild(CompactCard(helpers));
         // 辅助开关保留文档内原有字段，只缩小显示和调整位置。
         void Toggle(string icon, string title, Func<DrawingSettings, bool> read, Action<DrawingSettings, bool> write)
         {
-            var c = new CheckBox { Icon = UiIcon(icon), TooltipText = title, CustomMinimumSize = new Vector2(30, 30) }; c.AddThemeIconOverride("checked", new ImageTexture()); c.AddThemeIconOverride("unchecked", new ImageTexture());
+            var c = new CheckBox { Icon = UiIcon(icon), TooltipText = title, CustomMinimumSize = new Vector2(26, 26) }; c.AddThemeIconOverride("checked", new ImageTexture()); c.AddThemeIconOverride("unchecked", new ImageTexture());
             foreach (string state in new[] { "normal", "hover", "pressed", "hover_pressed" }) c.AddThemeStyleboxOverride(state, UiTheme.Track(new StyleBoxFlat { BgColor = new Color(state.Contains("pressed") ? "e1e9ff" : "ffffff"), ContentMarginLeft = 3, ContentMarginRight = 3, ContentMarginTop = 3, ContentMarginBottom = 3, CornerRadiusTopLeft = 4, CornerRadiusTopRight = 4, CornerRadiusBottomLeft = 4, CornerRadiusBottomRight = 4 }));
             c.Toggled += value => { if (_refreshing) return; write(_session.Document.Settings, value); _canvas.Commit(); }; helpers.AddChild(c); _checks.Add((c, read));
         }
@@ -161,7 +114,6 @@ public partial class MainUI
         _gridStep.ValueChanged += v => { if (!_refreshing) { _session.Document.Settings.GridStep = v; _canvas.Commit(); } }; _angleStep.ValueChanged += v => { if (!_refreshing) { _session.Document.Settings.AngleStep = v; _canvas.Commit(); } };
         MakeCanvasOverlayTransparent(overlays);
         BuildInspector(drawing);
-        var footer = new HBoxContainer(); page.AddChild(footer); _status = Text("中键平移 · 滚轮缩放 · 左键绘制 · Enter 完成", 12, "7d8798"); _status.SizeFlagsHorizontal = SizeFlags.ExpandFill; _status.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis; footer.AddChild(_status); _coordinates = Text("单位：米", 11, "7d8798"); footer.AddChild(_coordinates);
     }
 
     /// <summary>浮层仅由按钮和输入框接收鼠标，容器、标签及伸缩空白不遮挡画布。</summary>
@@ -184,7 +136,7 @@ public partial class MainUI
     private void AddToolGroup(HBoxContainer parent, (string Id, string Title)[] tools, bool presets = false)
     {
         if (presets) parent.AddChild(new VSeparator { CustomMinimumSize = new Vector2(1, 32) });
-        var group = new HFlowContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(100, 0) }; parent.AddChild(group);
+        var group = new HFlowContainer { CustomMinimumSize = new Vector2(tools.Length * 28, 0) }; parent.AddChild(group);
         foreach (var (id, title) in tools) { string key = presets ? "preset:" + id : id; var button = IconButton(id, title, () => { _canvas.SetTool(key); Refresh(); }); button.ToggleMode = true; group.AddChild(button); _tools[key] = button; }
     }
 }

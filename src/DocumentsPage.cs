@@ -51,8 +51,6 @@ public partial class DocumentsPage : VBoxContainer
     private readonly List<string> _ids = new();
     /// <summary>由主窗口提供当前明暗主题。</summary>
     internal Func<string> Appearance { get; set; } = () => "gold";
-    /// <summary>本工具独立的文档库路径，不访问旧工作台数据。</summary>
-    internal static string DataDirectory => ProjectSettings.GlobalizePath("user://documents");
     /// <summary>文档库已在主进程运行，兼容验证入口的占位参数。</summary>
     internal static string ExecutablePath => "";
 
@@ -73,8 +71,7 @@ public partial class DocumentsPage : VBoxContainer
         _tree.MultiSelected += (selected, column, active) => { if (!_drawingTree && active) { string key = selected.GetMetadata(0).AsString(); _category = key.StartsWith("c:") ? key[2..] : selected.GetParent().GetMetadata(0).AsString()[2..]; } };
         _tree.ItemActivated += OpenSelected;
         _context = new PopupMenu { ForceNative = true }; AddChild(_context);
-        foreach (string label in new[] { "打开文档", "新建文档", "新建分类", "重命名分类", "移动 / 排序", "删除已选文档", "删除分类", "全选文档", "重命名文档", "保存文档", "导出文档", "文档密码", "导入文档", "刷新 / 重新连接", "打开文档库目录", "关闭当前文档" }) _context.AddItem(label);
-        _context.IdPressed += HandleContextAction;
+        _context.IdPressed += RunContextMenuAction;
         _tree.ItemMouseSelected += (position, button) => { if (button == (long)MouseButton.Right) ShowContextMenu(position); };
         _tree.EmptyClicked += (position, button) => { if (button == (long)MouseButton.Right) ShowContextMenu(position); };
         _count = new Label { Visible = false };  _browser.AddChild(_count);
@@ -96,19 +93,7 @@ public partial class DocumentsPage : VBoxContainer
     /// <summary>按连接和选中状态启用右键功能，空白处也允许新建及重新连接。</summary>
     private void ShowContextMenu(Vector2 position)
     {
-        bool online = !_busy && _backend?.Online == true;
-        string[] selected = Selected();
-        for (int index = 0; index < _context.ItemCount; index++)
-        {
-            bool enabled = index is 13 or 14 ? !_busy : online;
-            if (index is 0 or 4) enabled &= selected.Length == 1;
-            if (index is 8 or 10 or 11) enabled &= selected.Length == 1 || selected.Length == 0 && _document != null;
-            if (index == 5) enabled &= selected.Length > 0;
-            if (index is 3 or 6) enabled &= Category(false) is not "" and not "default";
-            if (index == 9) enabled &= selected.Length == 1 || _document != null;
-            if (index == 15) enabled &= _document != null;
-            _context.SetItemDisabled(index, !enabled);
-        }
+        FillContextMenu();
         _context.ResetSize();
         _context.Popup(new Rect2I((Vector2I)(_tree.GetScreenTransform() * position), Vector2I.Zero));
     }
@@ -116,7 +101,7 @@ public partial class DocumentsPage : VBoxContainer
     /// <summary>集中处理列表右键操作，文档功能以选中的条目为目标。</summary>
     private void HandleContextAction(long id)
     {
-        if (_busy || (_backend?.Online != true && id is not 13 and not 14)) return;
+        if (!HasProject || _busy || (_backend?.Online != true && id is not 13 and not 14)) return;
         switch (id)
         {
             case 0: OpenSelected(); break;
@@ -181,17 +166,21 @@ public partial class DocumentsPage : VBoxContainer
     { var button = new Button { Text = text }; parent.AddChild(button); button.Pressed += action; _actions.Add(button); }
 
     /// <summary>首次打开或重连时启动隔离服务，随后获取文档目录。</summary>
-    internal void Activate() => Run(() => ConnectLibrary(DataDirectory));
+    internal void Activate() { if (HasProject) Run(() => ConnectLibrary(DataDirectory)); }
 
-    /// <summary>连接指定的独立文档库，验证时传入临时目录。</summary>
+    /// <summary>仅重连当前项目的文档库，旧连接不能被其他路径隐式复用。</summary>
     internal async Task ConnectLibrary(string directory)
     {
+        string path = ProjectLibraryPath(directory);
         if (_backend?.Online != true)
         {
-            _backend?.Dispose(); _backend = new DocumentBackend();
-            _status.Text = "正在连接文档服务…";
-            await _backend.Start(ExecutablePath, directory); _backend.EmbeddedEditorOpen = () => _document != null; _libraryDirectory = Path.GetFullPath(directory);
+            var candidate = new DocumentBackend();
+            try { candidate.Open(path); }
+            catch { candidate.Dispose(); throw; }
+            _backend?.Dispose(); _backend = candidate;
+            _backend.EmbeddedEditorOpen = () => _document != null || WorkspaceHasDocuments?.Invoke() == true; _libraryDirectory = path;
         }
+        else if (!string.Equals(_libraryDirectory, path, StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("当前文档连接与游戏项目不一致。");
         await RefreshCatalog();
     }
 

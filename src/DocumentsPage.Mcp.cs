@@ -29,13 +29,13 @@ public partial class DocumentsPage
         try
         {
             cancel.ThrowIfCancellationRequested();
-            await ConnectLibrary(_libraryDirectory.Length == 0 ? DataDirectory : _libraryDirectory);
+            RequireProjectLibrary(); await ConnectLibrary(DataDirectory);
             cancel.ThrowIfCancellationRequested();
             string revision = DocumentRevision(), id = McpText(args, "id");
             var items = _catalog.GetProperty("items").EnumerateArray().ToArray();
             var categories = _catalog.GetProperty("categories").EnumerateArray().ToArray();
             bool editorOpen = _backend!.EditorOpen;
-            if (name == "documents.get_library") return new { path = _libraryDirectory, revision, editorOpen, savedContentOnly = true, documentCount = items.Length, categories };
+            if (name == "documents.get_library") return new { path = _libraryDirectory, projectPath = ProjectDirectory, projectName = ProjectName, revision, editorOpen, savedContentOnly = true, documentCount = items.Length, categories };
             if (name == "documents.list_documents")
             {
                 int offset = args.TryGetProperty("offset", out var o) ? o.GetInt32() : 0, limit = args.TryGetProperty("limit", out var l) ? l.GetInt32() : 50;
@@ -46,7 +46,7 @@ public partial class DocumentsPage
                 return new { revision, editorOpen, savedContentOnly = true, total = rows.Length, documents = rows.Skip(offset).Take(limit).ToArray(), nextOffset = offset < rows.Length && limit < rows.Length - offset ? (int?)(offset + limit) : null };
             }
             if (name == "documents.get_document") return new { revision, editorOpen, savedContentOnly = true, document = await _backend.Request("getNote", id) };
-            if (editorOpen) throw new InvalidOperationException("文档仍处于编辑状态，请先保存并通过“文件 → 关闭当前文档”结束编辑，再执行 MCP 写入。");
+            if (editorOpen) throw new InvalidOperationException("文档仍处于编辑状态，请先保存并关闭该项目的文档标签，再执行 MCP 写入。");
             if (McpText(args, "expectedRevision") != revision) throw new InvalidOperationException("文档库版本已变化，请重新读取 documents.get_library。");
             string changedId = id;
             if (name == "documents.save_document")

@@ -1,6 +1,6 @@
-# MCP 服务与关卡设计
+# MCP 服务与全部功能接口
 
-软件提供本机 Streamable HTTP MCP 服务。在左侧打开 **MCP 服务**，服务随软件默认自动开启，再点击 **复制连接配置**，将配置加入支持该传输方式的 AI 客户端。连接地址默认为 `http://127.0.0.1:38471/mcp`，客户端使用该地址即可连接。
+软件提供本机 Streamable HTTP MCP 服务。在顶部打开 **工具(Tools) → MCP 服务**，服务随软件默认自动开启，再点击 **复制连接配置**，将配置加入支持该传输方式的 AI 客户端。连接地址默认为 `http://127.0.0.1:38471/mcp`，客户端使用该地址即可连接。
 
 服务需要软件保持运行。默认勾选“启动软件时自动开启”，也可取消并手动控制。确认退出软件时自动关闭 MCP 并释放端口；取消退出时服务继续运行。 若异常退出留下项目或资料锁，重新打开时只自动回收能确认属于本机已退出进程、且没有活动文件句柄的遗留锁；活动进程、其他电脑或信息不明的锁保留并提示，不需要手动删除已确认失效的锁。旧默认端口 `24680` 自动迁移为 `38471`，其他自定义端口保留。端口可以修改；修改前先停止服务。仅监听本机回环地址，不需要管理员权限，不对局域网开放。
 
@@ -38,7 +38,7 @@ tool_timeout_sec = 65.00
 
 以上均为 `tools/call` 的参数。结果中的 `categories` 为功能索引；`matches` 包含分类状态 `enabled`、前提条件 `prerequisites`、操作步骤 `workflow`、真实工具声明 `tool`（含 `inputSchema`）、约束 `usage` 和调用示例 `example`。完整工具名仅返回该接口，未匹配时返回 `found=false` 和索引，方便 AI 重查。示例中的版本号、ID、分类和路径须替换为实际读取值。
 
-功能说明覆盖当前 MCP 的关卡设计、物品配置、人物设计、背景设定及说明查询本身。关闭分类后仍可查阅对应说明，结果标记 `enabled=false`，实际业务调用仍被拒绝；AI 应提示在软件中启用分类或打开对应数据。其他尚未提供 MCP 接口的页面不能直接调用。说明查询不会修改文档，也不会授予额外的修改权限；AI 仅按用户提出的任务执行。关卡绘图先更新内存，AI 可通过 `level.save` 显式保存，用户也可使用原有保存按钮；物品写入成功立即保存。
+功能说明覆盖当前 MCP 注册的全部接口。查询“节点图”可查看 `graph.*` 的参数和流程。关闭分类后仍可查阅对应说明，结果标记 `enabled=false`，实际业务调用仍被拒绝；AI 应提示在软件中启用分类或打开对应数据。其他尚未提供 MCP 接口的页面不能直接调用。说明查询不会修改文档，也不会授予额外的修改权限；AI 仅按用户提出的任务执行。关卡绘图先更新内存，AI 可通过 `level.save` 显式保存，用户也可使用原有保存按钮；物品写入成功立即保存。
 
 请保持软件和服务运行；AI 客户端需要能够访问运行软件的同一台电脑，远程云端仅收到提示词时无法直接访问本机回环地址。更换端口后，应重新复制提示词。
 
@@ -52,7 +52,7 @@ tool_timeout_sec = 65.00
 
 ## 功能分类
 
-目前提供“关卡设计”、“物品配置”、“人物设计”和“背景设定”分类，另有始终公开的 `help.query` 说明入口。关卡设计包括项目与关卡管理、读取、绘制编辑和预览。停用分类后不再公开这些工具，并拒绝调用。客户端可能缓存工具列表，切换分类后应重新连接。后续模块使用自己的前缀扩展工具目录。
+服务页可按分类启用项目与关卡、物品、可交互单位、人物、背景、文档，以及节点图等编辑器。`help.query` 始终开放。关卡设计包括项目与关卡管理、读取、绘制编辑和预览。停用分类后不再公开这些工具，并拒绝调用。客户端可能缓存工具列表，切换分类后应重新连接。后续模块使用自己的前缀扩展工具目录。
 
 | 工具 | 功能 |
 | --- | --- |
@@ -73,7 +73,7 @@ tool_timeout_sec = 65.00
 
 ## 人物设计与背景设定 MCP
 
-在 MCP 服务页分别启用 **人物设计** 和 **背景设定**，刷新客户端工具列表。两个功能复用现有连接地址和密钥，分别使用 `characters.*` 与 `background.*` 前缀。需要先创建或打开游戏项目，无需创建或打开关卡。游戏项目的创建、打开可复用“关卡设计”分类下的 `project.*`；功能左侧“项目列表”中的多级目录通过 `edit_category` 管理，文本条目通过条目接口管理。
+在 MCP 服务页分别启用 **人物设计** 和 **背景设定**，刷新客户端工具列表。两个功能复用现有连接地址，分别使用 `characters.*` 与 `background.*` 前缀。需要先创建或打开游戏项目，无需创建或打开关卡。游戏项目的创建、打开可复用“关卡设计”分类下的 `project.*`；功能左侧“项目列表”中的多级目录通过 `edit_category` 管理，文本条目通过条目接口管理。
 
 以下接口对两个前缀均可用：
 
@@ -168,26 +168,29 @@ AI 应先调用 `level.get_document` 获取 `revision`，需要预设时查询 `
 
 ## 物品配置分类
 
-同一 MCP 服务中增加独立“物品配置”开关，工具名称使用 `item.` 前缀。沿用套件服务的端口和访问令牌，不启动旧 ItemStudio 的 18765 服务。旧客户端需改用当前页面生成的连接配置和下表工具名称。
+同一 MCP 服务中增加独立“物品配置”开关，工具名称使用 `item.` 前缀。沿用套件服务的端口，不启动旧 ItemStudio 的 18765 服务。旧客户端需改用当前页面生成的连接配置和下表工具名称。
 
 | 工具 | 用途 |
 | --- | --- |
-| `item.get_catalog` | 读取分类、稀有度、角色属性、效果类型和新建示例 |
+| `item.edit_collection` | 创建、配置、复制或删除集合；`kind` 为 `items`、`affixes`、`assets` 或 `interactables`，`action` 为 `add`、`rename`、`configure`、`duplicate`、`delete`，写入携带 `expectedRevision` |
+| `item.get_catalog` | 读取物品集合 `collections`、分类、稀有度、角色属性、效果类型和新建示例 |
 | `item.get_snapshot` | 完整业务 JSON，包括扩展字段与来源信息 |
-| `item.list_records` | 按 `kind`、`category`、`search` 搜索，支持 `offset`、`limit` 分页 |
+| `item.list_records` | 按 `kind`、`collectionId`（物品、词条、图标或可交互单位集合）、`category`、`search` 搜索，支持 `offset`、`limit` 分页 |
 | `item.get_record` | 按 `kind` 和 `id` 读取完整记录 |
-| `item.save_record` | 新增或更新；新物品/词条自动分配标识，更新仅覆盖提供的字段 |
+| `item.save_record` | 新增或更新；新增物品、词条或可交互单位时自动分配标识，更新仅覆盖提供的字段 |
 | `item.delete_record` | 删除未被其他记录引用的配置 |
 | `item.edit_category` | `add`、`rename`、`delete` 分类操作，联动下级记录 |
-| `item.import_resources` | 从本机绝对路径数组 `paths` 导入图标到 `category` |
+| `item.import_resources` | 从本机绝对路径数组 `paths` 导入图标到 `collectionId`；未提供分类时采用集合类型 |
 | `item.get_image` | 以 MCP 图像内容返回已登记资源的缩略图 |
 
-`kind` 为 `items`（物品）、`affixes`（词条）或 `assets`（图标）。写入必须提供读取结果中的 `expectedRevision` 整数；版本过期或人工草稿尚未保存时拒绝写入。成功写入立即保存到当前物品目录并刷新界面，关卡设计继续采用内存编辑，可由 AI 显式调用 `level.save` 或由用户保存。文件锁、外部改动检测、引用检查与原子备份均复用原生界面业务层。
+物品与词条集合位于“物品配置”，图标集合位于“项目资源 → 图标”。每个集合包含多个成员。集合可通过 `defaultIconCollectionId` 设置默认图标集合（传空字符串清除），选择图标时优先显示该集合，仍可切换全部。物品与词条在 `record.collectionId` 中指定集合 ID；省略 `category` 时继承集合默认类型；旧接口省略集合时按物品类型兼容归组。`get_catalog` 和 `get_snapshot` 可读取集合 ID。集合删除受外部配方引用保护，复制集合会重新映射成员之间的配方引用。
 
-物品 MCP 不直接修改虚幻资产；完整数据仍可用原 ItemStudio 打开。旧服务的 `studio://` 资源地址不作为本套件协议地址，图像使用 `item.get_image` 读取。
+`kind` 可为 `items`（物品）、`affixes`（词条）、`assets`（图标）或 `interactables`（可交互单位）。写入必须提供读取结果中的 `expectedRevision` 整数；版本过期或人工草稿尚未保存时拒绝写入。成功写入立即保存到当前物品目录并刷新界面，关卡设计继续采用内存编辑，可由 AI 显式调用 `level.save` 或由用户保存。文件锁、外部改动检测、引用检查与原子备份均复用原生界面业务层。
+
+物品 MCP 不直接修改虚幻资产；保留 ItemStudio v1 业务字段，集合目录与归属由当前工具维护。旧服务的 `studio://` 资源地址不作为本套件协议地址，图像使用 `item.get_image` 读取。
 ## 文档 MCP
 
-在“MCP 服务”中启用“文档”，刷新客户端工具列表即可使用 `documents.*`。与其他功能共用连接地址；无需打开游戏项目，操作的是本工具跨项目文档库。可调用 `help.query`，参数 `{"query":"文档"}` 获取完整参数和示例。
+在“MCP 服务”中启用“文档”，刷新客户端工具列表即可使用 `documents.*`。与其他功能共用连接地址；需要先创建或打开游戏项目，操作的是当前项目“文档”目录中的专属文档库。切换项目后必须重新读取 `documents.get_library` 的路径和 revision，不得复用上一项目的版本。可调用 `help.query`，参数 `{"query":"文档"}` 获取完整参数和示例。
 
 | 接口 | 功能 |
 | --- | --- |
@@ -208,3 +211,71 @@ AI 应先调用 `level.get_document` 获取 `revision`，需要预设时查询 `
 ```
 
 验证：`./验证.ps1 -Documents -Mcp`，通过真实 HTTP 与临时文档库检查分类开关、说明查询、读写、版本冲突、页面同步和页面编辑保护。
+
+## 功能与接口
+
+| 功能 | 接口 | 编辑能力 |
+| --- | --- | --- |
+| 项目与关卡 | `project.*`、`level.*` | 创建/打开、读取、批量绘图、保存、历史、定位与截图；`level.configure` 补充标题、网格/吸附/辅助显示及图层排序 |
+| 物品、词条、图标、可交互单位 | `item.*` | 集合、分类、记录、图片导入；`kind=interactables` 使用现有完整业务校验，模板见 `item.get_catalog.interactableExample` |
+| 可交互单位 | `interactables.*` | 独立开关，支持集合、单位和效果图，使用与物品配置相同的项目数据 |
+| 人物与背景 | `characters.*`、`background.*` | 查询、分类、条目新增/修改/移动/复制/删除 |
+| 项目文档 | `documents.*` | 文档库、富文本、分类、排序、移动及删除 |
+| 节点图 | `graph.*` | 文件与分类管理、节点名称和颜色、引脚数量与名称、连线、画布布局、撤销重做 |
+| 时间线 | `timeline.*` | 时间点、时间段、时代、纪年零点与刻度，卡片位置及说明；撤销重做 |
+| UI 设计 | `ui.*` | 界面、控件、层级、组合、共享预设、图片与字体导入、正式 PNG 导出；撤销重做 |
+| 通用资源管理 | `resources.*` | 完整资源目录、导入导出、元数据、分类、回收站与恢复 |
+| 软件设置 | `app.get_document`、`app.configure` | 读取/切换主题、默认文字大小、空闲 CPU 降耗；无需打开项目 |
+| 功能帮助 | `help.query` | 实际工具参数、前提、工作流程及示例；关闭分类后仍可查阅 |
+
+编辑器使用服务页“节点图、时间线、UI 设计、资源管理、软件设置”开关。连接仍使用现有本机服务，不增加鉴权或密钥。
+
+### 编辑器通用流程
+
+1. 先 `help.query` 查询完整接口名，再调用对应 `get_document`，读取当前 `revision`、`path`、`dirty`、`document`。节点图目录在 `catalog` 中，`example` 展示两个节点及它们之间的连线。
+2. 节点图尚未打开时，调用 `graph.manage`，`action=create` 或 `open`。`path`、`parent` 使用本项目目录中的真实绝对路径。新建/打开复用工作区标签，不丢弃其他标签内容。
+3. 对节点图、时间线和 UI 使用 `apply`，参数为 `expectedRevision` 和 `patch`。对象递归合并，省略字段保留；数组整段替换，调用方须基于刚读取的完整数组保留未涉及成员及稳定 ID。删除数组成员即删除该对象，复制时为新成员分配独立 ID；格式、版本、类型及文档身份不可改写。
+4. 成功后立即原子保存并记入一次历史，返回最新完整文档与版本。`history` 的 `action=undo/redo` 撤销或重做并保存。人工未保存内容、正在拖动、输入字段未完成、弹窗、旧版本或磁盘冲突均拒绝写入；保存失败恢复原内存及历史。
+5. `graph.manage` 支持 `create/open/copy/move/delete/add_category/move_category/delete_category`。分类只能删除空目录；移动或删除仍被其他会话占用的文件会被拒绝。
+6. `ui.import_asset` 接收绝对路径和可选 `font`，返回项目内相对素材路径；将该路径用于 UI 图片/字体字段。`ui.export_png` 接收最新版本、`screenId` 和尚不存在的绝对 `.png` 路径，使用正式渲染器，需要图形模式运行。
+7. `resources.manage` 的动作是 `import/export/update/trash/restore/save_category/delete_category`；`update` 只改提供的资料字段，导出拒绝覆盖已有文件。回收站操作保留原始资源文件。
+
+时间线沿用现有“故事纪年（年）”数据语义，不将纪年换算为运行时间；UI 几何以米保存、颜色为 `#RRGGBBAA`，关卡保持 Qt `#AARRGGBB`。各接口具体参数以 `help.query` 返回的实时声明为准。
+
+文档密码锁、原生文件选择器、打开系统目录等交互不通过 MCP 模拟点击；业务内容通过对应数据接口处理。服务启停和连接参数在 MCP 服务页管理，避免调用中途断开自身连接。
+
+### 节点图连线
+
+`graph.get_document` 返回当前图的 `nodes`（节点）和 `edges`（连线）。节点的 `title` 为显示名称，`color` 为 `#RRGGBB`，`x` 和 `y` 是画布像素坐标。`inputs` 和 `outputs` 分别保存输入、输出引脚的名称，各可包含 0 至 64 项。
+
+假设判断节点有两个输出 `["通过", "未通过"]`，提示节点有一个输入 `["显示"]`。下面这条连线从“未通过”连到“显示”，下标从 0 开始。
+
+```json
+{"from": "判断节点的实际ID", "output": 1, "to": "提示节点的实际ID", "input": 0}
+```
+
+把连线追加到读出的完整 `edges` 数组，再用 `graph.apply` 提交 `expectedRevision` 和 `patch.edges`。引脚改名不会改变下标。若删除节点、删减引脚或调整顺序，在同一补丁中同步更新 `nodes` 和 `edges`。无效节点 ID、越界下标或完全重复的连线会导致整个补丁被拒绝。分支、汇合和循环均可保存。
+
+## 可交互单位 MCP
+
+在“MCP 服务”页启用独立的“可交互单位”分类。使用 `interactables.*`，无需启用物品分类，也无需打开关卡，但必须已创建或打开游戏项目。先调用 `help.query`，`query` 为“可交互单位”或完整接口名；说明包含实际参数模式和示例。
+
+| 接口 | 用途 |
+| --- | --- |
+| `interactables.get_document` | 读取保存位置、整数 revision、hasDraft、全部单位集合、单位及可选图片 |
+| `interactables.list_units` | 按 collectionId 筛选，按名称、功能、设定搜索并分页 |
+| `interactables.get_unit` | 按真实单位 id 读取完整属性 |
+| `interactables.save_unit` | 新增或局部更新单位，collectionId 可用于移动到另一单位集合 |
+| `interactables.duplicate_unit` | 复制单位，collectionId 可指定目标集合，省略为原集合 |
+| `interactables.delete_unit` | 删除指定单位 |
+| `interactables.edit_collection` | action 支持 add、rename、duplicate、delete；删除集合同时删除全部成员 |
+| `interactables.import_image` | 从本机绝对 path 导入效果图，返回图片 id 和新 revision |
+| `interactables.get_image` | 按图片 id 返回 PNG 缩略图内容 |
+
+`save_unit` 的 `unit` 对象使用以下字段：`name`（名称）、`function`（功能文字）、`description`（设定文字）、`destructible`（是否可破坏）、`iconId`（效果图资源标识）。新增必须提供 `name` 和 `collectionId`，不提供 `id`；更新必须提供实际 `id`，仅修改传入字段。`iconId` 设为空字符串可移除图片。
+
+所有写入传入最新整数 `expectedRevision`，成功立即保存并返回新版本。此版本与物品、词条、图标共享，因此其他配置保存后应重新读取。共享库的活动或停放标签存在人工草稿、正在处理弹窗、版本过期或磁盘文件被外部修改时拒绝写入，保留用户内容。
+
+效果图导入与单位绑定分为两次保存：先 `import_image` 获取图片 `id` 和新 `revision`，再将该 `id` 作为 `iconId` 调用 `save_unit`。导入支持 PNG/JPG/WebP/BMP，限制为 20 MiB、3200 万像素；原图保存到项目内。取消后续绑定不会自动删除已导入图片。
+
+验证命令：`./验证.ps1 -Interactables -Mcp`，使用临时项目与临时端口进行真实 HTTP 验证。

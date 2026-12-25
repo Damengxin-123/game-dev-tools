@@ -2,16 +2,16 @@ extends RefCounted
 ## 两套桌面工作台主题共用的原生控件样式工厂。
 
 ## 构造带完整内边距的圆角背景。
-func _box(fill: Color, border: Color, radius: int = 8) -> StyleBoxFlat:
+func _box(fill: Color, border: Color, radius: int = 3) -> StyleBoxFlat:
 	var box := StyleBoxFlat.new()
 	box.bg_color = fill
 	box.border_color = border
 	box.set_border_width_all(1)
 	box.set_corner_radius_all(radius)
-	box.content_margin_left = 12
-	box.content_margin_right = 12
-	box.content_margin_top = 8
-	box.content_margin_bottom = 8
+	box.content_margin_left = 5
+	box.content_margin_right = 5
+	box.content_margin_top = 3
+	box.content_margin_bottom = 3
 	return box
 
 ## 生成颜色随主题变化的细线图标。
@@ -81,10 +81,10 @@ func create_theme(id: String = "champagne") -> Theme:
 			theme.set_color(state, kind, c.primary_text)
 	for state in ["normal", "hover", "pressed", "hover_pressed", "disabled", "focus"]:
 		var icon_box: StyleBoxFlat = theme.get_stylebox(state, "Button").duplicate()
-		icon_box.content_margin_left = 6
-		icon_box.content_margin_right = 6
-		icon_box.content_margin_top = 5
-		icon_box.content_margin_bottom = 5
+		icon_box.content_margin_left = 3
+		icon_box.content_margin_right = 3
+		icon_box.content_margin_top = 3
+		icon_box.content_margin_bottom = 3
 		theme.set_stylebox(state, "IconButton", icon_box)
 		var nav_box: StyleBoxFlat = theme.get_stylebox(state, "Button").duplicate()
 		nav_box.content_margin_top = 10
@@ -119,7 +119,7 @@ func create_theme(id: String = "champagne") -> Theme:
 		theme.set_color("background_color", kind, c.input)
 		theme.set_color("current_line_color", kind, c.selected)
 	for kind in ["PanelContainer", "Panel", "PopupMenu", "PopupPanel", "AcceptDialog", "TabContainer", "Tree", "ItemList"]:
-		theme.set_stylebox("panel", kind, _box(c.card, c.border, 12))
+		theme.set_stylebox("panel", kind, _box(c.card, c.border, 3))
 	for role in ["SidebarPanel", "CompactSidebarPanel", "BarPanel", "CompactPanel"]:
 		var box := _box(c.sidebar if role in ["SidebarPanel", "CompactSidebarPanel"] else c.bar if role == "BarPanel" else c.card, c.border, 0 if role != "CompactPanel" else 8)
 		if role == "CompactPanel": box.content_margin_left = 4; box.content_margin_right = 4; box.content_margin_top = 4; box.content_margin_bottom = 4
@@ -171,6 +171,7 @@ func create_theme(id: String = "champagne") -> Theme:
 			theme.set_icon(state, kind, _icon('<rect x="3" y="3" width="18" height="18" rx="4"/>' + ('<path d="m7 12 4 4 6-8"/>' if state.begins_with("checked") else ''), c.muted if state.ends_with("disabled") else c.accent))
 	for kind in ["OptionButton", "MenuButton"]: theme.set_icon("arrow", kind, _icon('<path d="m6 9 6 6 6-6"/>', c.muted, 16))
 	for state in ["arrow", "arrow_collapsed"]: theme.set_icon(state, "Tree", _icon('<path d="m6 9 6 6 6-6"/>' if state == "arrow" else '<path d="m9 6 6 6-6 6"/>', c.muted, 16))
+	theme.set_constant("draw_guides", "Tree", 0)
 	theme.set_color("guide_color", "Tree", c.border)
 	theme.set_color("relationship_line_color", "Tree", c.border)
 	theme.set_color("folder_icon_color", "FileDialog", c.accent)
@@ -180,6 +181,14 @@ func create_theme(id: String = "champagne") -> Theme:
 	theme.set_constant("sv_height", "ColorPicker", 230)
 	theme.set_constant("label_width", "ColorPicker", 42)
 	for key in ["separation"]:
-		for kind in ["VBoxContainer", "HBoxContainer"]: theme.set_constant(key, kind, 10)
-	for key in ["h_separation", "v_separation"]: theme.set_constant(key, "GridContainer", 10)
+		for kind in ["VBoxContainer", "HBoxContainer"]: theme.set_constant(key, kind, 3)
+	for key in ["h_separation", "v_separation"]: theme.set_constant(key, "GridContainer", 4)
+	theme.set_constant("v_separation", "Tree", 1)
+	theme.set_constant("h_separation", "Tree", 3)
+	for kind in ["HFlowContainer", "VFlowContainer"]:
+		for key in ["h_separation", "v_separation"]: theme.set_constant(key, kind, 2)
+	# 文件标签的关闭按钮与图标在亮暗主题下均保持清晰。
+	theme.set_icon("close", "TabBar", _icon('<path d="m6 6 12 12M6 18 18 6"/>', c.muted, 14))
+	theme.set_color("icon_unselected_color", "TabBar", c.muted)
+	theme.set_color("icon_selected_color", "TabBar", c.accent)
 	return theme
